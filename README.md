@@ -8,6 +8,8 @@ Language bindings (Rust, Python, Node.js, WASM) for the [libbitcoinpqc](https://
 
 The two post-quantum algorithms (ML-DSA-44 and SLH-DSA-SHA2-128s) are FIPS-certified, which should help with future native hardware support.
 
+Issues are filed at https://github.com/cryptoquick/libbitcoinpqc-bindings/issues.
+
 ## P2MR (BIP 360)
 
 [P2MR](https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki) (Pay-to-Merkle-Root) is the output and tapscript framework in BIP 360. This library supplies the signature primitives for its script-path spends — classical secp256k1 Schnorr plus optional post-quantum schemes. That is separate from broader Bitcoin post-quantum migration work; BIP 360 is specifically about P2MR tapscript overloads.
@@ -189,7 +191,7 @@ verify(&keypair.public_key, message, &signature).unwrap();
 
 ## Python API Usage
 
-[Python bindings](https://pypi.org/project/bitcoinpqc/0.4.1/) for all three algorithms.
+[Python bindings](https://pypi.org/project/bitcoinpqc/0.5.0/) for all three algorithms.
 
 ### Installation
 

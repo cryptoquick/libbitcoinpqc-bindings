@@ -190,6 +190,7 @@ fn build_wasm_lib(manifest_dir: &Path) {
         "src/slh_dsa/sign.c",
         "src/slh_dsa/verify.c",
         "src/slh_dsa/utils.c",
+        "src/slh_dsa/external_message.c",
         "sphincsplus/ref/address.c",
         "sphincsplus/ref/fors.c",
         "sphincsplus/ref/hash_sha2.c",

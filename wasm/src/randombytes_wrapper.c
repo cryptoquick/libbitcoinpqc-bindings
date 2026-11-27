@@ -25,7 +25,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "randombytes_custom.h"
+/* libbitcoinpqc no longer ships randombytes_custom.h. The init, cleanup,
+ * and randombytes entry points are defined in this file. */
 
 /* Global entropy state */
 static const uint8_t *g_random_data = NULL;

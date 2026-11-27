@@ -259,9 +259,7 @@ impl Drop for SecretKey {
     fn drop(&mut self) {
         // Zero out secret key memory on drop
         // Consider using crates like `zeroize` for more robust clearing
-        for byte in &mut self.bytes {
-            *byte = 0;
-        }
+        self.bytes.fill(0);
     }
 }
 
@@ -489,6 +487,9 @@ pub fn public_key_size(algorithm: Algorithm) -> usize {
 
 /// Number of algorithms supported by [`algorithm_from_index`].
 pub const SUPPORTED_ALGORITHM_COUNT: u8 = 3;
+
+/// Crate version a consumer depends on. Same string as the crates.io package.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Map an arbitrary index to a supported algorithm.
 ///

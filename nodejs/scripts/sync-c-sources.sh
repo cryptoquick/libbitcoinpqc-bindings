@@ -39,20 +39,30 @@ cp -r ../libbitcoinpqc/sphincsplus/ref src/c_sources/sphincsplus_ref
 echo "Copying include files..."
 cp -r ../libbitcoinpqc/include src/c_sources/
 
-echo "Copying custom randombytes files..."
-cp ../libbitcoinpqc/src/randombytes_custom.c src/c_sources/
-cp ../libbitcoinpqc/src/randombytes_custom.h src/c_sources/
+# libbitcoinpqc no longer ships src/randombytes_custom.c or
+# src/randombytes_custom.h. A missing file must not abort (set -e)
+# before the secp256k1 clone. Do not point this copy at another tree.
+# binding.gyp defines LIBBITCOINPQC_EXPLICIT_ENTROPY=1 and does not
+# compile a randombytes.c.
+if [ -f ../libbitcoinpqc/src/randombytes_custom.c ]; then
+    echo "Copying custom randombytes source..."
+    cp ../libbitcoinpqc/src/randombytes_custom.c src/c_sources/
+fi
+if [ -f ../libbitcoinpqc/src/randombytes_custom.h ]; then
+    echo "Copying custom randombytes header..."
+    cp ../libbitcoinpqc/src/randombytes_custom.h src/c_sources/
+fi
 
-# Keep in sync with libbitcoinpqc/CMakeLists.txt FetchContent GIT_TAG (v0.7.1).
-SECP_TAG="v0.7.1"
-SECP_COMMIT="1a53f4961f337b4d166c25fce72ef0dc88806618"
-echo "Fetching libsecp256k1 ${SECP_TAG}..."
+# Lock libsecp256k1 to bitcoin-core/secp256k1 commit 48305687ffb17d1785f213113487ab2c8aeb37d8
+# (full hash of refs/heads/master from git ls-remote on 2026-11-26, not a branch name).
+SECP_COMMIT="48305687ffb17d1785f213113487ab2c8aeb37d8"
+echo "Fetching libsecp256k1 ${SECP_COMMIT}..."
 SECP_DIR=src/c_sources/secp256k1
 rm -rf "$SECP_DIR"
 if [ -n "${SECP256K1_SRC:-}" ] && [ -d "$SECP256K1_SRC" ]; then
     cp -r "$SECP256K1_SRC" "$SECP_DIR"
 else
-    git clone --depth 1 --branch "$SECP_TAG" https://github.com/bitcoin-core/secp256k1.git "$SECP_DIR"
+    git clone --depth 1 https://github.com/bitcoin-core/secp256k1.git "$SECP_DIR"
     actual_commit="$(git -C "$SECP_DIR" rev-parse HEAD)"
     if [ "$actual_commit" != "$SECP_COMMIT" ]; then
         git -C "$SECP_DIR" fetch --depth 1 origin "$SECP_COMMIT"

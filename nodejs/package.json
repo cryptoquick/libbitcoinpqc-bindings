@@ -1,6 +1,6 @@
 {
   "name": "bitcoinpqc",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "NodeJS TypeScript bindings for Bitcoin PQC library",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,25 +25,28 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jbride/libbitcoinpqc-bindings.git",
+    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings.git",
     "directory": "nodejs"
   },
   "bugs": {
-    "url": "https://github.com/bitcoin/libbitcoinpqc/issues"
+    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings/issues"
   },
-  "homepage": "https://github.com/bitcoin/libbitcoinpqc#readme",
+  "homepage": "https://github.com/cryptoquick/libbitcoinpqc-bindings#readme",
   "type": "commonjs",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "devDependencies": {
-    "@types/jest": "^29.5.12",
-    "@types/node": "^20.11.30",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.1.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
-    "typescript": "^5.4.2",
-    "node-gyp": "^9.0.0"
+    "typescript": "^6.0.3",
+    "node-gyp": "^13.1.0"
   },
   "dependencies": {
-    "node-addon-api": "^5.0.0"
+    "node-addon-api": "^8.9.2"
   },
   "files": [
     "dist",

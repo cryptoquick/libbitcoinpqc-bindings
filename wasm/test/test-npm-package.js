@@ -10,6 +10,7 @@
  */
 
 const path = require('path');
+require('./package-version.js');
 const {
     ML_DSA_44_EXPECTED_PK,
     ML_DSA_44_EXPECTED_SIG,

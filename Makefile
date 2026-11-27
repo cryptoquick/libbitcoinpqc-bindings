@@ -87,7 +87,7 @@ cmake-configure: submodule-check
 	@cd $(BUILD_DIR) && cmake ../libbitcoinpqc -DCMAKE_BUILD_TYPE=$(if $(filter 1,$(DEBUG)),Debug,Release) -DCMAKE_INSTALL_PREFIX=$(PREFIX)
 
 .PHONY: cmake-build
-cmake-build:
+cmake-build: cmake-configure
 	@echo -e "${BLUE}Building C library...${NC}"
 	@cmake --build $(BUILD_DIR) $(if $(filter 1,$(VERBOSE)),--verbose,)
 

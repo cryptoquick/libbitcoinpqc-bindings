@@ -2,6 +2,8 @@
 
 Python bindings for the [libbitcoinpqc](https://github.com/cryptoquick/libbitcoinpqc) C library — the three BIP 360 (P2MR) tapscript signature algorithms: secp256k1 Schnorr (BIP 340), ML-DSA-44, and SLH-DSA-SHA2-128s. See [BIP 360](https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki).
 
+Issues are filed at https://github.com/cryptoquick/libbitcoinpqc-bindings/issues.
+
 ## Supported Algorithms
 
 - **SECP256K1_SCHNORR** (BIP-340): Classical Schnorr signatures with x-only public keys
@@ -26,7 +28,7 @@ pip install -e .
 
 ## Requirements
 
-- Python 3.7 or higher
+- Python 3.11 or higher
 - `libbitcoinpqc` built via `make c-lib` or installed system-wide
 
 ## Example Usage

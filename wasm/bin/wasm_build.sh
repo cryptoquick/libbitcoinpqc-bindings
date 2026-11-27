@@ -28,47 +28,51 @@ OUTPUT_DIR="wasm/dist"
 OBJ_DIR="wasm/obj"
 mkdir -p "$OUTPUT_DIR" "$OBJ_DIR"
 
-# Fetch libsecp256k1 v0.7.1 (keep in sync with libbitcoinpqc/CMakeLists.txt)
+# Vendored libsecp256k1. Not the v0.7.1 tag and not tag v0.8.0.
+# Hash is bitcoin-core/secp256k1 refs/heads/master from
+# `git ls-remote https://github.com/bitcoin-core/secp256k1.git refs/heads/master`
+# on 2026-11-27. The tree under wasm/vendor/secp256k1 is that commit.
+# A git-archive copy has no .git, so do not treat a failed rev-parse as stale.
+# libbitcoinpqc/CMakeLists.txt GIT_TAG is 48305687ffb17d1785f213113487ab2c8aeb37d8. This wasm pin uses that same hash.
 SECP_DIR="$PROJECT_ROOT/wasm/vendor/secp256k1"
-SECP_COMMIT="1a53f4961f337b4d166c25fce72ef0dc88806618"  # v0.7.1 tag
+SECP_COMMIT="48305687ffb17d1785f213113487ab2c8aeb37d8"
 
 fetch_secp256k1() {
-    echo "Fetching libsecp256k1 v0.7.1 (${SECP_COMMIT})..."
+    echo "Fetching libsecp256k1 ${SECP_COMMIT}..."
     rm -rf "$SECP_DIR"
+    mkdir -p "$SECP_DIR"
     local cloned=0
     local attempt
+    local tmp
     for attempt in 1 2 3; do
-        if git clone --depth 1 --branch v0.7.1 https://github.com/bitcoin-core/secp256k1.git "$SECP_DIR"; then
+        tmp="$(mktemp -d)"
+        if git -C "$tmp" init \
+            && git -C "$tmp" remote add origin https://github.com/bitcoin-core/secp256k1.git \
+            && git -C "$tmp" fetch --depth 1 origin "$SECP_COMMIT" \
+            && git -C "$tmp" archive --format=tar FETCH_HEAD | tar -x -C "$SECP_DIR"; then
             cloned=1
+            rm -rf "$tmp"
             break
         fi
-        rm -rf "$SECP_DIR"
+        rm -rf "$tmp" "$SECP_DIR"
+        mkdir -p "$SECP_DIR"
         if [ "$attempt" -lt 3 ]; then
-            echo "  Clone failed, retrying (attempt $((attempt + 1))/3)..."
+            echo "  Fetch failed, retrying (attempt $((attempt + 1))/3)..."
             sleep 2
         fi
     done
     if [ "$cloned" -ne 1 ]; then
-        echo "Error: failed to clone libsecp256k1 after 3 attempts"
+        echo "Error: failed to fetch libsecp256k1 ${SECP_COMMIT} after 3 attempts"
         exit 1
-    fi
-    local actual_commit
-    actual_commit="$(git -C "$SECP_DIR" rev-parse HEAD)"
-    if [ "$actual_commit" != "$SECP_COMMIT" ]; then
-        echo "  Tag v0.7.1 resolved to ${actual_commit}; checking out pinned commit..."
-        git -C "$SECP_DIR" fetch --depth 1 origin "$SECP_COMMIT"
-        git -C "$SECP_DIR" checkout "$SECP_COMMIT"
     fi
 }
 
-if [ ! -f "$SECP_DIR/src/secp256k1.c" ]; then
+# Use the vendored tree when the three translation units are present.
+# Do not re-clone v0.7.1 over this pin.
+if [ ! -f "$SECP_DIR/src/secp256k1.c" ] \
+    || [ ! -f "$SECP_DIR/src/precomputed_ecmult.c" ] \
+    || [ ! -f "$SECP_DIR/src/precomputed_ecmult_gen.c" ]; then
     fetch_secp256k1
-else
-    actual_commit="$(git -C "$SECP_DIR" rev-parse HEAD 2>/dev/null || echo "")"
-    if [ "$actual_commit" != "$SECP_COMMIT" ]; then
-        echo "libsecp256k1 vendor commit mismatch (got ${actual_commit:-none}, want ${SECP_COMMIT}). Re-cloning..."
-        fetch_secp256k1
-    fi
 fi
 
 # Common compiler flags (shared between compile and link steps)
@@ -79,18 +83,19 @@ COMMON_FLAGS=(
     -DCUSTOM_RANDOMBYTES=1
 )
 
-# libsecp256k1 compile flags (WASM32: no x86_64 asm, use 10x26 field / 8x32 scalar)
+# libsecp256k1 compile flags.
+# This commit's headers (src/field.h, src/scalar.h, src/util.h) select the
+# field and scalar from SECP256K1_WIDEMUL_*, which util.h sets by itself.
+# They do not read USE_FIELD_10X26, USE_SCALAR_8X32, USE_NUM_NONE,
+# USE_FIELD_INV_BUILTIN, USE_SCALAR_INV_BUILTIN, USE_ENDOMORPHISM, or
+# ECMULT_GEN_PREC_BITS. Signing tables use COMB_BLOCKS and COMB_TEETH.
+# Left unset, ecmult_gen.h defaults to 11 and 6 (the 22 KiB table).
+# ECMULT_WINDOW_SIZE 15 matches the guard in src/precomputed_ecmult.c.
+# schnorrsig requires extrakeys (src/CMakeLists.txt).
 SECP_DEFINES=(
-    -DECMULT_GEN_PREC_BITS=4
     -DECMULT_WINDOW_SIZE=15
     -DENABLE_MODULE_SCHNORRSIG=1
     -DENABLE_MODULE_EXTRAKEYS=1
-    -DUSE_NUM_NONE=1
-    -DUSE_FIELD_INV_BUILTIN=1
-    -DUSE_SCALAR_INV_BUILTIN=1
-    -DUSE_ENDOMORPHISM=1
-    -DUSE_FIELD_10X26=1
-    -DUSE_SCALAR_8X32=1
 )
 
 # Linker flags (only for the final link step)
@@ -133,9 +138,11 @@ BITCOINPQC_SOURCES=(
     "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/sign.c"
     "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/verify.c"
     "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/utils.c"
+    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/external_message.c"
 )
 
-# libsecp256k1 sources (v0.7.1 requires precomputed_ecmult*.c)
+# libsecp256k1 sources. src/CMakeLists.txt still compiles these three files.
+# Module bodies are #include "modules/.../main_impl.h" from src/secp256k1.c.
 SECP_SOURCES=(
     "$SECP_DIR/src/secp256k1.c"
     "$SECP_DIR/src/precomputed_ecmult.c"

@@ -23,9 +23,11 @@
     // "useDefineForClassFields": true,                  /* Emit ECMAScript-standard-compliant class fields. */
     // "moduleDetection": "auto",                        /* Control what method is used to detect module-format JS files. */
     /* Modules */
-    "module": "commonjs", /* Specify what module code is generated. */
+    "module": "node16", /* Matches moduleResolution. Package type is commonjs, so emit stays CommonJS. */
     "rootDir": "./src", /* Specify the root folder within your source files. */
-    "baseUrl": ".", /* Specify the base directory to resolve non-relative module names. */
+    "moduleResolution": "node16", /* Current Node resolver. node10 is deprecated in TypeScript 6. */
+    "types": ["node", "jest"], /* Node built-ins for the library, Jest globals for the test files. */
+    "isolatedModules": true, /* ts-jest requires this with module node16. */
     // "moduleResolution": "node10",                     /* Specify how TypeScript looks up a file from a given module specifier. */
     // "baseUrl": "./",                                  /* Specify the base directory to resolve non-relative module names. */
     // "paths": {},                                      /* Specify a set of entries that re-map imports to additional lookup locations. */

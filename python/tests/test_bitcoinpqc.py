@@ -31,6 +31,11 @@ from slh_dsa_sha2_golden_vectors import (
 
 class TestBitcoinPQC(unittest.TestCase):
 
+    def test_package_version(self):
+        """Consumers read bitcoinpqc.__version__ from the installed package."""
+        print(f"python bitcoinpqc {bitcoinpqc.__version__}")
+        self.assertEqual(bitcoinpqc.__version__, "0.5.0")
+
     def test_algorithm_enum_values(self):
         """Algorithm wire values match the C API."""
         self.assertEqual(Algorithm.SECP256K1_SCHNORR, 0)

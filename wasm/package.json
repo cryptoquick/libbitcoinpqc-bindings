@@ -1,6 +1,6 @@
 {
   "name": "bitcoinpqc",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "WebAssembly build of Bitcoin PQC library for browser and Node.js",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -32,13 +32,13 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bitcoin/libbitcoinpqc.git",
+    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings.git",
     "directory": "wasm"
   },
   "bugs": {
-    "url": "https://github.com/bitcoin/libbitcoinpqc/issues"
+    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings/issues"
   },
-  "homepage": "https://github.com/bitcoin/libbitcoinpqc#readme",
+  "homepage": "https://github.com/cryptoquick/libbitcoinpqc-bindings",
   "files": [
     "dist",
     "README.md",
@@ -49,11 +49,11 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=14.0.0"
+    "node": ">=22"
   },
   "devDependencies": {
-    "typescript": "^5.4.2",
-    "@types/node": "^20.11.30"
+    "typescript": "^7.0.2",
+    "@types/node": "^26.6.11"
   },
   "private": true
 }

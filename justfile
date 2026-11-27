@@ -2,19 +2,16 @@
 # Run `just` to list recipes.
 #
 # Hermetic here means: declared inputs drive rebuilds (Cargo rerun-if-changed,
-# CMake cache FORCE pins, pinned submodule tags) — not deleting artifacts until
+# CMake cache FORCE pins, pinned submodule tags), not deleting artifacts until
 # things work. `just test` trusts those mechanisms.
 #
-# `just ci` mirrors every blocking GitHub Actions job on this host (see
-# .github/workflows/ci.yml): vectors-in-sync, no-skipped-tests, Rust fmt/clippy/
-# build/tests/fuzz-check, c-lib-test, python-test, nodejs-test, wasm-test,
-# emscripten-wasm-test. It also scrubs rust-cache cmake artifacts like CI.
-# vectors-in-sync checks only golden-vector paths (CI uses a clean tree).
-# Not replicated locally: macOS matrix legs (build-matrix, python-test,
-# nodejs-test), and the main-branch benchmark job (continue-on-error).
+# `just ci` is the host gate: vectors, skip scan, Rust, C library, Python,
+# Node, wasm, and Emscripten. GitHub Actions does not run that recipe.
+# The headless gate is `nix flake check` (see .github/workflows/ci.yml).
 #
-# Full hermetic gate (Nix): `just hermetic` or `nix flake check -L` — composes
-# libbitcoinpqc's flake (C ctest, pins, …) plus Rust/fuzz/vector checks.
+# `just hermetic` invokes `nix flake check -L` (upstream C lib, Rust, fuzz,
+# bench smoke, vectors, python, nodejs, wasm-check, wasm-pack-test, emscripten).
+# Do not run that on horizon. Remote builders and CI only.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -26,7 +23,8 @@ default:
 # ── Nix (hermetic) ───────────────────────────────────────────────────────────
 
 # Composed flake gate: upstream C lib, Rust/fmt/clippy/tests, fuzz, bench,
-# vectors, python, nodejs, wasm, and wasm-pack checks.
+# vectors, python, nodejs, wasm-check, wasm-pack-test, and emscripten.
+# Do not run this on horizon.
 hermetic:
     {{nix}} flake check -L
 
@@ -46,7 +44,8 @@ test-all: test emscripten
     @echo ""
     @echo "=== all tests (incl. emscripten) passed ==="
 
-# Full CI gate before merge/push (mirrors .github/workflows/ci.yml on this host).
+# Host gate (vectors, Rust, C, Python, Node, wasm, Emscripten).
+# GitHub Actions runs `nix flake check` instead of this recipe.
 ci: submodule-check vectors-in-sync no-skipped-tests ci-rust c-lib python nodejs wasm emscripten
     @echo ""
     @echo "=== CI gate passed ==="
@@ -235,7 +234,7 @@ wasm:
     make wasm-test
 
 # Emscripten package build/tests. Expects `emcc` on PATH (system package, nix, etc.).
-# No emsdk activation or version pin — use whatever Emscripten you have installed.
+# No emsdk activation or version pin. Use whatever Emscripten you have installed.
 emscripten:
     #!/usr/bin/env bash
     set -euo pipefail

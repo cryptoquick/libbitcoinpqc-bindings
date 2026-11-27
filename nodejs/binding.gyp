@@ -61,6 +61,7 @@
         "src/c_sources/slh_dsa/sign.c",
         "src/c_sources/slh_dsa/verify.c",
         "src/c_sources/slh_dsa/utils.c",
+        "src/c_sources/slh_dsa/external_message.c",
         "src/c_sources/dilithium_ref/sign.c",
         "src/c_sources/dilithium_ref/packing.c",
         "src/c_sources/dilithium_ref/polyvec.c",
@@ -70,7 +71,6 @@
         "src/c_sources/dilithium_ref/rounding.c",
         "src/c_sources/dilithium_ref/fips202.c",
         "src/c_sources/dilithium_ref/symmetric-shake.c",
-        "src/c_sources/randombytes_custom.c",
         "src/c_sources/sphincsplus_ref/address.c",
         "src/c_sources/sphincsplus_ref/fors.c",
         "src/c_sources/sphincsplus_ref/hash_sha2.c",
@@ -99,7 +99,8 @@
         "DILITHIUM_MODE=2",
         "CRYPTO_ALGNAME=\"SPHINCS+-sha2-128s\"",
         "PARAMS=sphincs-sha2-128s",
-        "CUSTOM_RANDOMBYTES=1"
+        "CUSTOM_RANDOMBYTES=1",
+        "LIBBITCOINPQC_EXPLICIT_ENTROPY=1"
       ],
       "conditions": [
         ["OS=='win'", {
