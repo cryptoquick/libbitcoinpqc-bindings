@@ -6,14 +6,16 @@ and control blocks (BIP-360). Separate from algorithm golden vectors
 
 ## Provenance
 
-Copied from [bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202)
-(`notmike-5` et al.) before ref-impl removal from the BIPs PR.
+Living construction JSON is copied from bitcoin/bips master. Vector bytes
+are not invented here.
 
 | Field | Value |
 |-------|--------|
-| PR | https://github.com/bitcoin/bips/pull/2202 |
-| Commit | `3e3e4347e2777abdb0cc131b7f8b4f5a37ec49ba` |
+| Upstream | bitcoin/bips master |
+| Merge commit | `13283d7a644ba8e98efe41b937e921aa25328352` |
+| PR | https://github.com/bitcoin/bips/pull/2376 |
 | Source paths | `bip-0360/ref-impl/common/tests/data/*.json` |
+| Prior snapshot | [bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202) at `3e3e4347e2777abdb0cc131b7f8b4f5a37ec49ba` |
 
 ## Fixtures
 

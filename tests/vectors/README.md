@@ -42,5 +42,7 @@ to language artifacts and regenerates
 
 Algorithm e2e and golden vectors for BIP-360 tapscript signature algorithms live
 here (bindings repo), not in the BIPs tree. See also
-[bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202) and
-[`p2mr/README.md`](p2mr/README.md) for construction vectors preserved from that PR.
+[bitcoin/bips#2376](https://github.com/bitcoin/bips/pull/2376) (merge
+`13283d7a644ba8e98efe41b937e921aa25328352`) and
+[`p2mr/README.md`](p2mr/README.md) for living construction vectors. The
+prior snapshot was [bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202).
