@@ -17,6 +17,11 @@ jobs:
     name: nix flake check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    # Hosted macOS is often cancelled before any step ("not acquired").
+    # continue-on-error covers a macos flake-check failure. A cancelled job is
+    # not a failure, so GitHub can still mark this matrix job cancelled.
+    # fail-fast: false keeps ubuntu running. nix-ci-required is the hard gate.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     permissions:
       contents: read
     strategy:
@@ -42,3 +47,26 @@ jobs:
       - name: Flake check
         run: nix flake check -L
       # No GitHub publish job. Do not call check-remote.
+
+  # Required merge gate. needs.result on the matrix is cancelled if macos is
+  # not acquired, even with continue-on-error, so read the ubuntu cell from
+  # this run. Ubuntu flake check is the only hard fail.
+  nix-ci-required:
+    name: nix flake check required
+    needs: nix-flake-check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require ubuntu flake check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+            --jq '[.jobs[] | select(.name == "nix flake check (ubuntu-latest)")][0].conclusion')"
+          echo "ubuntu flake check conclusion=${conclusion}"
+          test "${conclusion}" = "success"
