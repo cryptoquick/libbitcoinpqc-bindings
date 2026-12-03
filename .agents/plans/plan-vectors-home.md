@@ -15,7 +15,7 @@ This plan covers **tapscript signature algorithm golden vectors** (BIP-340 row 0
 **Non-goals**
 
 - libbitcoinpqc submodule pointer bumps or C library API changes.
-- BIP-360 P2MR construction vectors or Python ref impl (stays in BIPs).
+- BIP-360 P2MR construction vectors (those live under `tests/vectors/p2mr/fixtures/` in this repo, tracking bitcoin/bips PR 2376 merge `13283d7`).
 - Changing fixture cryptographic values (unless a deliberate vector update is requested later).
 
 **Assumption**

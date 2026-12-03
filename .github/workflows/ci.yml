@@ -27,6 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Follows the superproject gitlink for libbitcoinpqc
+          # (813cdc1933e2adb7767bd5b6e610673bde4b5ec7). An old gitlink builds
+          # the old C library. Reproduction pin 053e954 is only the nested
+          # repro flake, not this checkout.
           submodules: true
 
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
@@ -37,3 +41,4 @@ jobs:
 
       - name: Flake check
         run: nix flake check -L
+      # No GitHub publish job. Do not call check-remote.

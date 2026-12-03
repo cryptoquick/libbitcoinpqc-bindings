@@ -1,13 +1,12 @@
-
 # p2mr test vectors
 
-This rust project contains the test vectors for BIP 360
+This rust project contains the test vectors for BIP 360.
 
+## Where `bitcoin::p2mr` comes from
+
+Workshop sources still call `bitcoin::p2mr`. Those call sites stay unwired. The Operator maintains [cryptoquick/rust-bitcoin](https://github.com/cryptoquick/rust-bitcoin) separately. This tree does not add a git dependency on that fork. Stock crates.io bitcoin does not provide `p2mr` and is not used here as a stand-in.
 
 ## Run Test Vectors
-
-These test vectors are being developed in conjunction with forks of [rust-bitcoin](https://github.com/jbride/rust-bitcoin/tree/p2mr) and [rust-miniscript](https://github.com/jbride/rust-miniscript/tree/p2mr-pqc) customized with p2mr functionality.
-
 
 1. environment variables
    ```
@@ -21,9 +20,3 @@ These test vectors are being developed in conjunction with forks of [rust-bitcoi
    ```
    $ cargo test test_p2mr_single_leaf_script_tree -- --nocapture
    ```
-
-## Where `bitcoin::p2mr` comes from
-
-P2MR construction waits on the separately maintained rust-bitcoin fork. The workshop sources still call `bitcoin::p2mr`. Stock crates.io bitcoin does not provide `p2mr` and is not used here as a stand-in.
-
-

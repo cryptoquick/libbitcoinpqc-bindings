@@ -12,10 +12,10 @@
     };
 
     # rustc 1.100.1 matching rust-toolchain.toml.
-    # Overlay rev is the oxalica commit that added manifests/stable/1.100.1.nix
-    # (https://github.com/oxalica/rust-overlay/commit/f88aa8dea8f4136a0897fd7baddb3a07481f29f6).
+    # Overlay rev is oxalica HEAD 2026-12-03; still ships
+    # manifests/stable/1.100.1.nix.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay/f88aa8dea8f4136a0897fd7baddb3a07481f29f6";
+      url = "github:oxalica/rust-overlay/65e6dc6424233dc80372f78d01e284978058c139";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

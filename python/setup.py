@@ -23,7 +23,7 @@ setup(
     author="Bitcoin PQC Developers",
     url="https://github.com/cryptoquick/libbitcoinpqc-bindings",
     project_urls={
-        "Bug Tracker": "https://github.com/cryptoquick/libbitcoinpqc-bindings/issues",
+        "Bug Tracker": "https://github.com/cryptoquick/libbitcoinpqc-bindings",
     },
     classifiers=[
         "Development Status :: 3 - Alpha",

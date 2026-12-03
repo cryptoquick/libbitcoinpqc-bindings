@@ -8,11 +8,11 @@ Language bindings (Rust, Python, Node.js, WASM) for the [libbitcoinpqc](https://
 
 The two post-quantum algorithms (ML-DSA-44 and SLH-DSA-SHA2-128s) are FIPS-certified, which should help with future native hardware support.
 
-Issues are filed at https://github.com/cryptoquick/libbitcoinpqc-bindings/issues.
+GitHub issues are disabled on this origin.
 
 ## P2MR (BIP 360)
 
-[P2MR](https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki) (Pay-to-Merkle-Root) is the output and tapscript framework in BIP 360. This library supplies the signature primitives for its script-path spends — classical secp256k1 Schnorr plus optional post-quantum schemes. That is separate from broader Bitcoin post-quantum migration work; BIP 360 is specifically about P2MR tapscript overloads.
+[P2MR](https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki) (Pay-to-Merkle-Root) is the output and tapscript framework in BIP 360. This library supplies the signature primitives for its script-path spends: classical secp256k1 Schnorr plus optional post-quantum schemes. That is separate from broader Bitcoin post-quantum migration work; BIP 360 is specifically about P2MR tapscript overloads.
 
 ## Features
 
@@ -66,14 +66,16 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Dependencies
 
-The C library is included as a git submodule from [libbitcoinpqc](https://github.com/cryptoquick/libbitcoinpqc) at `libbitcoinpqc/`, tracking branch `27-slh-dsa-sha-2-128s` (see `.gitmodules`). To bump the pinned commit after upstream changes on that branch (or once merged to `main`):
+The C library is a git submodule from [libbitcoinpqc](https://github.com/cryptoquick/libbitcoinpqc) at `libbitcoinpqc/`. `.gitmodules` tracks branch `main`. The bindings pin is gitlink `813cdc1933e2adb7767bd5b6e610673bde4b5ec7` (not `3edeca1`, and not `053e954`). Reproduction pin `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6` is only the nested `libbitcoinpqc/repro` flake.
+
+To bump the pinned commit after upstream changes on `main`:
 
 ```bash
 cd libbitcoinpqc && git fetch && git checkout <new-ref> && cd ..
 git add libbitcoinpqc && git commit -m "Bump libbitcoinpqc submodule"
 ```
 
-Build outputs belong in the **parent** `build/` directory (`make c-lib`, `make c-lib-test`). Do not run `cmake -B build` or bare `ctest` inside `libbitcoinpqc/` — that leaves `libbitcoinpqc/build/` and `libbitcoinpqc/Testing/` behind and makes `git submodule status` report untracked content. Run `make clean` (or `make clean-submodule`) to remove those artifacts.
+Build outputs belong in the **parent** `build/` directory (`make c-lib`, `make c-lib-test`). Do not run `cmake -B build` or bare `ctest` inside `libbitcoinpqc/`. That leaves `libbitcoinpqc/build/` and `libbitcoinpqc/Testing/` behind and makes `git submodule status` report untracked content. Run `make clean` (or `make clean-submodule`) to remove those artifacts.
 
 ## Building
 
@@ -81,7 +83,7 @@ Build outputs belong in the **parent** `build/` directory (`make c-lib`, `make c
 
 - CMake 3.10 or higher
 - C99 compiler
-- Rust 1.50 or higher
+- Rust 1.100.1 from the Nix flake (`rust-bin.stable."1.100.1"`, oxalica rust-overlay `f88aa8dea8f4136a0897fd7baddb3a07481f29f6`). `rust-toolchain.toml` is gitignored on purpose (commit `cf6e1e4`) so CI does not pick up a local rustup pin.
 
 ### Building
 
@@ -99,6 +101,8 @@ cargo build --release
 # Or use the Makefile
 make rust-lib
 ```
+
+Nix CI installs Determinate Nix, then runs `nix flake lock` and `nix flake check`. The checkout follows the superproject gitlink for `libbitcoinpqc` (`813cdc1933e2adb7767bd5b6e610673bde4b5ec7`). There is no GitHub publish job.
 
 ## Fuzz Testing
 

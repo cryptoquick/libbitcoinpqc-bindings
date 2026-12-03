@@ -1,15 +1,16 @@
-# libbitcoinpqc-bindings — release 0.5.0 plan (revised)
+# libbitcoinpqc-bindings release 0.5.0 plan (revised)
 
 Consolidated plan for the **wasm-tests** polish pass, plus **BIP 360 P2MR multi-language e2e** sourced from [bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202) (notmike-5). Incorporates review of repo-root [`plan.md`](plan.md).
 
-**Canonical bindings home:** [jbride/libbitcoinpqc-bindings](https://github.com/jbride/libbitcoinpqc-bindings)  
-(Local `origin` may be a `cryptoquick` fork; publish/docs URLs use **jbride**.)
+**Canonical bindings home:** [cryptoquick/libbitcoinpqc-bindings](https://github.com/cryptoquick/libbitcoinpqc-bindings). GitHub issues are disabled on this origin.
+
+**Current facts:** shipping packages are **0.5.0**. C library pin is submodule gitlink `813cdc1933e2adb7767bd5b6e610673bde4b5ec7`. Reproduction pin `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6` is only the nested `libbitcoinpqc/repro` flake. P2MR construction fixtures live under `tests/vectors/p2mr/fixtures/` and track bitcoin/bips PR 2376 merge `13283d7a644ba8e98efe41b937e921aa25328352` (`scriptTree` null, PQC lightning leaf trailing `7f`). Workshop `bitcoin::p2mr` stays unwired. The Operator maintains cryptoquick/rust-bitcoin separately. Do not point at stock crates.io bitcoin as a p2mr stand-in.
 
 ---
 
 ## Context
 
-Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://github.com/bitcoin/bips/pull/2202) and point here. Algorithm golden vectors already live in this repo. **P2MR construction code + vectors currently live only in that PR and will be removed soon** — they must be **copied into this repo first** (full preserve), then **extended** to drive real multi-language e2e against our FFI bindings.
+Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://github.com/bitcoin/bips/pull/2202) and point here. Algorithm golden vectors already live in this repo. P2MR construction fixtures already live under `tests/vectors/p2mr/fixtures/` (PR 2376 merge `13283d7`). The original 2202 copy, then extend, work is done; do not restore a second JSON copy under the workshop.
 
 ### Preserve, then extend (non-negotiable)
 
@@ -17,12 +18,12 @@ Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 |-------------------|------------------------|---------------------|
 | `common/tests/data/*.json` | **First-class living vectors** under `tests/vectors/p2mr/fixtures/` | Same JSON informs Python / Rust / Node / WASM e2e; update here when BIP 360 construction semantics change |
 | `python/p2mr.py` | **Copy** into Python binding tree | Point at shared fixtures; wire CI tests; align with current `bitcoinpqc` Python API where scripts/signatures meet |
-| `rust/` p2mr construction + pqc construction tests / helpers | **Copy** into Rust binding tree (tests + any support modules) | Drop/private-registry-gate non-hermetic deps for default CI; extend to use **this** crate’s `bitcoinpqc` (0.4.x, SLH-DSA-SHA2, three algos) instead of kellnr `bitcoinpqc` 0.3.0 |
-| `js/` p2mr example + wasm smoke | **Copy** into Node/WASM binding trees | Retarget unscoped **`bitcoinpqc`** / `bitcoinpqc/wasm` **0.4.x**; replace SHAKE naming with SHA2 where still present; drive shared construction fixtures |
+| `rust/` p2mr construction + pqc construction tests / helpers | **Copy** into Rust binding tree (tests + any support modules) | Default CI stays hermetic; extend to use **this** crate’s `bitcoinpqc` (0.5.0, SLH-DSA-SHA2, three algos). Workshop `bitcoin::p2mr` stays unwired. |
+| `js/` p2mr example + wasm smoke | **Copy** into Node/WASM binding trees | Retarget unscoped **`bitcoinpqc`** / `bitcoinpqc/wasm` **0.5.0**; replace SHAKE naming with SHA2 where still present; drive shared construction fixtures |
 
 **Priority:** import a complete snapshot (attribute notmike-5 + PR SHA in README) **before** the BIPs PR deletes it. Loss of that tree is unacceptable. Hermetic CI adaptations and extensions come immediately after the snapshot lands — not as a reason to leave the original behind.
 
-**kellnr / workshop stack:** preserved under binding folders (e.g. notes, Cargo alternative features, or `examples/bip360-workshop/`) so nothing is lost; default `just ci` runs **extended hermetic** construction + binding e2e, not the private registry.
+**Workshop stack:** archival material stays under `examples/bip360-workshop/`. Default `just ci` runs **extended hermetic** construction + binding e2e. Workshop `bitcoin::p2mr` stays unwired until the Operator-maintained cryptoquick/rust-bitcoin fork is published.
 
 ---
 
@@ -41,7 +42,7 @@ Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 
 - libbitcoinpqc **upstream feature** work (current bindings pin is submodule `813cdc1933e2adb7767bd5b6e610673bde4b5ec7`; the SLH-DSA reproduction pin stays `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6`).
 - Changing **algorithm** golden fixture crypto bytes (secp / ML-DSA / SLH-DSA JSON).
-- Making private `kellnr-denver-space` required for default CI (workshop may be preserved; not a hard CI dep).
+- Restoring a private registry or pointing stock crates.io bitcoin at workshop `bitcoin::p2mr` (workshop may stay preserved; not a hard CI dep).
 - Automating npm/PyPI/crates.io publish (manual checklist only).
 
 ---
@@ -63,7 +64,7 @@ Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 
 ## Version: 0.5.0 + canonical package names
 
-Shipping packages are **0.5.0** (manifests already say 0.5.0; do not bump them) and **align published names** with the public URLs (not `@jbride` scope):
+Shipping packages are **0.5.0** (manifests already say 0.5.0) and **align published names** with the public URLs (not `@jbride` scope):
 
 | Artifact | Manifest files | Publish as | Registry URL |
 |----------|----------------|------------|--------------|
@@ -72,7 +73,7 @@ Shipping packages are **0.5.0** (manifests already say 0.5.0; do not bump them) 
 | **JS (Node + browser)** | see “One npm package” below | **`bitcoinpqc`** (unscoped) | [npmjs.com/package/bitcoinpqc](https://www.npmjs.com/package/bitcoinpqc) |
 | Nix | `flake.nix` | n/a | — |
 
-**Registry state today (for awareness):** unscoped npm `bitcoinpqc` is at **0.1.0**; `@jbride/bitcoinpqc` / `@jbride/bitcoinpqc-wasm` are older scoped publishes; PyPI `bitcoinpqc` is at **0.1.0** (README’s 0.4.0 link is ahead of registry). Ship **0.5.0** as the new latest on the **unscoped / PyPI** names. Confirm npm publish rights on unscoped `bitcoinpqc` before release day.
+**Registry state:** shipping identity is unscoped **0.5.0** on crates.io, PyPI, and npm (`bitcoinpqc`, plus `bitcoinpqc/wasm`). Older `@jbride/*` scoped publishes are not the documented line. Confirm npm publish rights on unscoped `bitcoinpqc` before release day. Do not add a GitHub publish job.
 
 ### Why Node and WASM were separate — and what we do instead
 
@@ -195,7 +196,7 @@ Docs after publish:
 
 **BIPs paste (correct owner):**
 
-> Algorithm integration tests and golden vectors for BIP 360 tapscript signature algorithms (secp256k1 Schnorr, ML-DSA-44, SLH-DSA-SHA2-128s), plus P2MR construction e2e, live in [jbride/libbitcoinpqc-bindings `tests/vectors/`](https://github.com/jbride/libbitcoinpqc-bindings/tree/main/tests/vectors) (path after merge to main).
+> Algorithm integration tests and golden vectors for BIP 360 tapscript signature algorithms (secp256k1 Schnorr, ML-DSA-44, SLH-DSA-SHA2-128s), plus P2MR construction e2e, live in [cryptoquick/libbitcoinpqc-bindings `tests/vectors/`](https://github.com/cryptoquick/libbitcoinpqc-bindings/tree/main/tests/vectors) (path after merge to main).
 
 Tag `v0.5.0` if that matches how 0.4.0 was released.
 
@@ -218,7 +219,7 @@ From `bip-0360/ref-impl/` on the PR:
 | `python/p2mr.py` (+ any python helpers) | **Python FFI tree** — e.g. `python/p2mr/` or `python/bitcoinpqc/p2mr/` (decide on public vs test-only API at implement; default: importable under `python/` next to package, tested by `python/tests/`) |
 | `rust/tests/p2mr_construction.rs`, `p2mr_pqc_construction.rs` | **Rust tree** — e.g. `tests/p2mr/` (integration tests) |
 | `rust/src/*` construction-related modules (`data_structures`, helpers used by those tests) | **Rust tree** — e.g. `tests/p2mr/support/` or `src/p2mr/` if we export helpers; prefer test-local modules unless product wants public P2MR API |
-| `rust/` spend/workshop extras (docs, signet scripts, kellnr Cargo.toml) | **Preserve** under e.g. `examples/bip360-workshop/rust/` or `docs/bip360/` so nothing is lost; not required for default CI |
+| `rust/` spend/workshop extras (docs, signet scripts) | **Preserve** under e.g. `examples/bip360-workshop/rust/` or `docs/bip360/` so nothing is lost; not required for default CI |
 | `js/src/p2mr-example.ts` | **Node tree** — e.g. `nodejs/examples/p2mr-example.ts` and/or logic under `nodejs/tests/p2mr/` |
 | `js/src/test-npm-pqc-package.js` | **WASM/Node** — fold useful bits into existing wasm tests or keep as example under `wasm/examples/`; retarget current package APIs |
 
@@ -242,16 +243,16 @@ Do **not** leave the only copy on GitHub’s PR branch.
 1. **Copy** construction / pqc construction tests and the support modules they need into the Rust binding tree.
 2. **Rewire** to `tests/vectors/p2mr/fixtures/` (`include_str!` or read relative to `CARGO_MANIFEST_DIR`).
 3. **Extend for hermetic CI + our crate:**
-   - Default `cargo test` / `just rust` must **not** require `kellnr-denver-space`.
-   - Replace old registry `bitcoinpqc` 0.3.0 with path/workspace **this crate** where signatures are needed.
-   - Construction-only paths: implement or keep pure merkle/control-block logic so tests pass without private `bitcoin-p2mr-pqc` if that crate is unavailable — **but keep the original sources** (e.g. under `examples/bip360-workshop/`) for reference until a public dep exists.
+   - Default `cargo test` / `just rust` must stay hermetic.
+   - Use path/workspace **this crate** (0.5.0) where signatures are needed.
+   - Construction-only paths: keep pure merkle/control-block logic for hermetic tests. Workshop sources under `examples/bip360-workshop/` still call `bitcoin::p2mr`; those call sites stay unwired. The Operator maintains cryptoquick/rust-bitcoin separately. Do not point at stock crates.io bitcoin as a p2mr stand-in.
 4. Prefer extended tests as first-class integration tests under `tests/p2mr/`.
 
 ### D.4 Node / WASM binding folders — preserve + extend
 
 1. **Copy** `p2mr-example.ts` into Node examples/tests; copy any JS helpers needed for construction e2e.
 2. **Rewire** fixtures to shared JSON; add Jest (or node test) suite under `nodejs/tests/` that asserts the same construction properties as Python.
-3. **Extend:** depend on **in-repo / published `bitcoinpqc` 0.4.x** (native and/or `bitcoinpqc/wasm`); fix SLH-DSA-SHAKE → **SLH-DSA-SHA2** naming; drop obsolete smoke that duplicates `wasm/test/*` once covered.
+3. **Extend:** depend on **in-repo / published `bitcoinpqc` 0.5.0** (native and/or `bitcoinpqc/wasm`); fix SLH-DSA-SHAKE to **SLH-DSA-SHA2** naming; drop obsolete smoke that duplicates `wasm/test/*` once covered.
 4. Optional: keep bitcoinjs-lib P2MR example as an **example** if `@jbride/bitcoinjs-lib` is available on npm; do not block CI on private packages.
 
 ### D.5 CI wiring
@@ -262,7 +263,7 @@ Do **not** leave the only copy on GitHub’s PR branch.
 
 ### D.6 BIPs follow-up (human)
 
-After snapshot + green CI: comment on #2202 that the work is preserved and extended under [jbride/libbitcoinpqc-bindings](https://github.com/jbride/libbitcoinpqc-bindings) (`tests/vectors/p2mr/` + per-language binding folders); safe to remove from the BIPs PR in favor of links.
+After snapshot + green CI: comment on #2202 that the work is preserved and extended under [cryptoquick/libbitcoinpqc-bindings](https://github.com/cryptoquick/libbitcoinpqc-bindings) (`tests/vectors/p2mr/` + per-language binding folders); safe to remove from the BIPs PR in favor of links.
 
 ---
 
@@ -285,7 +286,7 @@ If BIPs deletion is imminent, **reorder: D.0 snapshot immediately** (even before
 |------|------------|
 | BIPs PR deletes tree before we copy | **D.0 first** if needed; snapshot commit with PR SHA |
 | Incomplete copy (only “minimal port”) | Inventory table in D.0; review checklist vs PR file list |
-| kellnr / private deps break CI | Preserve workshop sources; default CI = hermetic extended suite on shared vectors |
+| Workshop `bitcoin::p2mr` is unwired | Preserve workshop sources; default CI = hermetic extended suite on shared vectors |
 | Jest/Node fixture paths | Repo-relative from binding test dirs |
 | Python package surface | Document whether `p2mr` is public API or test/example module |
 | Vector drift | Living vectors owned here after import; BIPs text may lag — README notes ownership |
@@ -324,6 +325,6 @@ just ci
 ## Approval
 
 - [ ] Approve → implement Parts A–D; shipping packages stay 0.5.0 as above
-- [ ] Approve A–C only; defer Part D to 0.4.2
+- [ ] Approve A–C only; defer leftover Part D workshop wiring
 - [ ] Revise further
 - [ ] Abandon

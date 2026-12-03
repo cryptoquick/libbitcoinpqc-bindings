@@ -36,7 +36,7 @@
     "directory": "wasm"
   },
   "bugs": {
-    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings/issues"
+    "url": "https://github.com/cryptoquick/libbitcoinpqc-bindings"
   },
   "homepage": "https://github.com/cryptoquick/libbitcoinpqc-bindings",
   "files": [
