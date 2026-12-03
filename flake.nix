@@ -68,6 +68,31 @@
           "signature_parsing"
         ];
 
+        # wasm/vendor/secp256k1 is gitignored, so the flake git source omits it.
+        # This is that local v0.7.1 snapshot (not secp256k1-nodejs 48305687).
+        # fetchGit reads the existing clone; it does not clone from GitHub.
+        secp256k1WasmVendor = builtins.fetchGit {
+          url = "file:///home/hunter/Projects/surmount/libbitcoinpqc-bindings/wasm/vendor/secp256k1";
+          rev = "1a53f4961f337b4d166c25fce72ef0dc88806618";
+        };
+        # Place the snapshot where build.rs looks. No git, no network clone.
+        installWasmSecp = ''
+          rm -rf wasm/vendor/secp256k1
+          mkdir -p wasm/vendor/secp256k1
+          cp -a ${secp256k1WasmVendor}/. wasm/vendor/secp256k1/
+          chmod -R u+w wasm/vendor/secp256k1
+        '';
+        # The parent git tree records libbitcoinpqc as a gitlink, so the
+        # unpacked libbitcoinpqc/ directory is empty. Wasm compiles the C
+        # sources the published pin ships, including src/secp256k1_schnorr.c.
+        # Same copy emscripten-test and nodejs-test already do.
+        installLibbitcoinpqcSrc = ''
+          rm -rf libbitcoinpqc
+          mkdir -p libbitcoinpqc
+          cp -a ${libbitcoinpqcSrc}/. libbitcoinpqc/
+          chmod -R u+w libbitcoinpqc
+        '';
+
         # builtins.path (not cleanSource) so checked-out submodule files are visible
         # to Nix even though git ls-files only records the gitlink.
         src = builtins.path {
@@ -317,7 +342,7 @@
           src = src;
           # Keep the full tree so `scripts/sync-c-sources.sh` can read ../libbitcoinpqc.
           npmRoot = "nodejs";
-          npmDepsHash = "sha256-1xi0HDmbQRdCPNSAystnaMaWPEk8ls3vlju809W5SGs=";
+          npmDepsHash = "sha256-buXteKv4Q71cahX3JXWRVRCy/0EbjDeJblJIBgrkIrE=";
           nodejs = pkgs.nodejs_22;
 
           nativeBuildInputs = with pkgs; [
@@ -357,8 +382,10 @@
           '';
         };
 
+        # Unwrapped clang: the cc-wrapper injects host glibc headers, which
+        # break --target=wasm32-unknown-unknown (gnu/stubs-32.h).
         wasm32Clang = pkgs.writeShellScript "bitcoinpqc-wasm32-clang" ''
-          exec ${pkgs.clang}/bin/clang -include ${./wasm/secp_memmove_fix.h} "$@"
+          exec ${pkgs.clang.cc}/bin/clang -include ${./wasm/secp_memmove_fix.h} "$@"
         '';
 
         wasmBuildEnv = {
@@ -371,6 +398,10 @@
             env = rustEnv // wasmBuildEnv;
             hardeningDisable = ["zerocallusedregs"];
             doCheck = true;
+            preCheck = ''
+              ${installLibbitcoinpqcSrc}
+              ${installWasmSecp}
+            '';
             checkPhase = ''
               runHook preCheck
               cargo check --target wasm32-unknown-unknown
@@ -383,13 +414,23 @@
             pname = "bitcoinpqc-wasm-pack-test";
             env = rustEnv // wasmBuildEnv;
             hardeningDisable = ["zerocallusedregs"];
+            # Nixpkgs rustc substitutes linker "lld" for bundled "rust-lld".
+            # wasm-pack runs `cargo install wasm-bindgen-cli --version 0.2.127`
+            # unless `wasm-bindgen --version` on PATH already equals that.
+            # pkgs.wasm-bindgen-cli is 0.2.130, which does not match.
             nativeBuildInputs =
               rustNativeBuildInputs
               ++ [
                 pkgs.wasm-pack
                 pkgs.nodejs_22
+                pkgs.lld
+                pkgs.wasm-bindgen-cli_0_2_127
               ];
             doCheck = true;
+            preCheck = ''
+              ${installLibbitcoinpqcSrc}
+              ${installWasmSecp}
+            '';
             checkPhase = ''
               runHook preCheck
               export HOME="$TMPDIR/home"
@@ -415,7 +456,7 @@
         ) (lib.filterAttrs (_: module: module ? resolved) emscriptenNpmLock.packages);
         emscriptenNpmMap = pkgs.writeText "emscripten-npm-resolved.json" ''
           {
-          ${lib.concatMapStringsSep ",\n" (entry: ''    "${entry.resolved}": "${entry.src}"'') emscriptenNpmEntries}
+          ${lib.concatMapStringsSep ",\n" (entry: ''"${entry.resolved}": "${entry.src}"'') emscriptenNpmEntries}
           }
         '';
         # Point npm ci at those store paths. package.json versions stay as locked.
@@ -441,40 +482,44 @@
         # Same commands as `just emscripten`: npm ci, npm run build, npm test.
         # secp256k1-nodejs is rev 48305687. wasm_build.sh skips the clone when
         # src/secp256k1.c and the two precomputed sources are present.
-        emscripten-test = pkgs.runCommand "bitcoinpqc-emscripten-test" {
-          nativeBuildInputs = [
-            pkgs.emscripten
-            pkgs.nodejs_22
-            pkgs.python3
-          ];
-          inherit src;
-        } ''
-          set -euo pipefail
-          work=$(mktemp -d)
-          cp -a "$src/." "$work/"
-          chmod -R u+w "$work"
-          rm -rf "$work/libbitcoinpqc"
-          mkdir -p "$work/libbitcoinpqc"
-          cp -a ${libbitcoinpqcSrc}/. "$work/libbitcoinpqc/"
-          chmod -R u+w "$work/libbitcoinpqc"
-          secp_dest="$work/wasm/vendor/secp256k1"
-          rm -rf "$secp_dest"
-          mkdir -p "$secp_dest"
-          cp -a ${secp256k1-nodejs}/. "$secp_dest/"
-          chmod -R u+w "$secp_dest"
-          sed -i "1s|.*|#!${pkgs.bash}/bin/bash|" "$work/wasm/bin/wasm_build.sh"
-          export HOME="$work/home"
-          mkdir -p "$HOME"
-          export npm_config_cache="$work/npm-cache"
-          cd "$work/wasm"
-          node ${emscriptenNpmRewrite} ${emscriptenNpmMap} package-lock.json
-          npm config set offline true
-          npm ci
-          npm run build
-          npm test
-          mkdir -p $out
-          echo ok > $out/result
-        '';
+        emscripten-test =
+          pkgs.runCommand "bitcoinpqc-emscripten-test" {
+            nativeBuildInputs = [
+              pkgs.emscripten
+              pkgs.nodejs_22
+              pkgs.python3
+            ];
+            inherit src;
+          } ''
+            set -euo pipefail
+            work=$(mktemp -d)
+            cp -a "$src/." "$work/"
+            chmod -R u+w "$work"
+            rm -rf "$work/libbitcoinpqc"
+            mkdir -p "$work/libbitcoinpqc"
+            cp -a ${libbitcoinpqcSrc}/. "$work/libbitcoinpqc/"
+            chmod -R u+w "$work/libbitcoinpqc"
+            secp_dest="$work/wasm/vendor/secp256k1"
+            rm -rf "$secp_dest"
+            mkdir -p "$secp_dest"
+            cp -a ${secp256k1-nodejs}/. "$secp_dest/"
+            chmod -R u+w "$secp_dest"
+            sed -i "1s|.*|#!${pkgs.bash}/bin/bash|" "$work/wasm/bin/wasm_build.sh"
+            export HOME="$work/home"
+            mkdir -p "$HOME"
+            export npm_config_cache="$work/npm-cache"
+            cd "$work/wasm"
+            node ${emscriptenNpmRewrite} ${emscriptenNpmMap} package-lock.json
+            npm config set offline true
+            npm ci
+            # tsc is "#!/usr/bin/env node". The sandbox has no /usr/bin/env.
+            # node_modules/.bin/tsc is a symlink to this file, same rewrite as wasm_build.sh.
+            sed -i "1s|.*|#!${pkgs.nodejs_22}/bin/node|" node_modules/typescript/bin/tsc
+            npm run build
+            npm test
+            mkdir -p $out
+            echo ok > $out/result
+          '';
 
         fmt-check =
           pkgs.runCommand "bitcoinpqc-bindings-fmt" {

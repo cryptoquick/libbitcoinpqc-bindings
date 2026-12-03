@@ -8,7 +8,7 @@ mod secp_golden_vectors;
 mod slh_golden_vectors;
 
 use hex::{decode as hex_decode, encode as hex_encode};
-use rand::{rng, RngCore};
+use rand::{rng, RngExt};
 
 use bitcoinpqc::{generate_keypair, sign, verify, Algorithm, PublicKey, SecretKey, Signature};
 use ml_dsa_golden_vectors::{
@@ -22,7 +22,7 @@ use slh_golden_vectors::{
 // Original random data generation function (commented out for deterministic tests)
 fn _get_random_bytes_original(size: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; size];
-    rng().fill_bytes(&mut bytes);
+    rng().fill(&mut bytes);
     bytes
 }
 
@@ -43,7 +43,7 @@ fn get_random_bytes(size: usize) -> Vec<u8> {
         _ => {
             // Fallback for other sizes
             let mut bytes = vec![0u8; size];
-            rng().fill_bytes(&mut bytes);
+            rng().fill(&mut bytes);
             bytes
         }
     }

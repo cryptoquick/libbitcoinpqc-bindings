@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use rand::{rng, RngCore};
+use rand::{rng, RngExt};
 
 use bitcoinpqc::{generate_keypair, sign, verify, Algorithm};
 
@@ -33,7 +33,7 @@ macro_rules! debug_println {
 // Get random data of a specified size
 fn get_random_data(size: usize) -> Vec<u8> {
     let mut random_data = vec![0u8; size];
-    rng().fill_bytes(&mut random_data);
+    rng().fill(&mut random_data);
     random_data
 }
 
@@ -330,10 +330,30 @@ fn generate_report(_c: &mut Criterion) {
                 let ml_pk_sig_size = size_results.get("ml_dsa_44_pk_sig").cloned().unwrap_or(0);
                 line_to_push = format!(
                     "| ML-DSA-44 | {} bytes ({:.2}x) | {} bytes ({:.2}x) | {} bytes ({:.2}x) | {} bytes ({:.2}x) |",
-                    ml_seckey_size, if secp_seckey_size > 0 { ml_seckey_size as f64 / secp_seckey_size as f64 } else { 0.0 },
-                    ml_pubkey_size, if secp_pubkey_size > 0 { ml_pubkey_size as f64 / secp_pubkey_size as f64 } else { 0.0 },
-                    ml_sig_size, if secp_sig_size > 0 { ml_sig_size as f64 / secp_sig_size as f64 } else { 0.0 },
-                    ml_pk_sig_size, if secp_pk_sig_size > 0 { ml_pk_sig_size as f64 / secp_pk_sig_size as f64 } else { 0.0 }
+                    ml_seckey_size,
+                    if secp_seckey_size > 0 {
+                        ml_seckey_size as f64 / secp_seckey_size as f64
+                    } else {
+                        0.0
+                    },
+                    ml_pubkey_size,
+                    if secp_pubkey_size > 0 {
+                        ml_pubkey_size as f64 / secp_pubkey_size as f64
+                    } else {
+                        0.0
+                    },
+                    ml_sig_size,
+                    if secp_sig_size > 0 {
+                        ml_sig_size as f64 / secp_sig_size as f64
+                    } else {
+                        0.0
+                    },
+                    ml_pk_sig_size,
+                    if secp_pk_sig_size > 0 {
+                        ml_pk_sig_size as f64 / secp_pk_sig_size as f64
+                    } else {
+                        0.0
+                    }
                 );
             } else if trimmed_line.starts_with("| SLH-DSA-128S |") {
                 let slh_pubkey_size = size_results
@@ -351,10 +371,30 @@ fn generate_report(_c: &mut Criterion) {
                     .unwrap_or(0);
                 line_to_push = format!(
                     "| SLH-DSA-128S | {} bytes ({:.2}x) | {} bytes ({:.2}x) | {} bytes ({:.2}x) | {} bytes ({:.2}x) |",
-                    slh_seckey_size, if secp_seckey_size > 0 { slh_seckey_size as f64 / secp_seckey_size as f64 } else { 0.0 },
-                    slh_pubkey_size, if secp_pubkey_size > 0 { slh_pubkey_size as f64 / secp_pubkey_size as f64 } else { 0.0 },
-                    slh_sig_size, if secp_sig_size > 0 { slh_sig_size as f64 / secp_sig_size as f64 } else { 0.0 },
-                    slh_pk_sig_size, if secp_pk_sig_size > 0 { slh_pk_sig_size as f64 / secp_pk_sig_size as f64 } else { 0.0 }
+                    slh_seckey_size,
+                    if secp_seckey_size > 0 {
+                        slh_seckey_size as f64 / secp_seckey_size as f64
+                    } else {
+                        0.0
+                    },
+                    slh_pubkey_size,
+                    if secp_pubkey_size > 0 {
+                        slh_pubkey_size as f64 / secp_pubkey_size as f64
+                    } else {
+                        0.0
+                    },
+                    slh_sig_size,
+                    if secp_sig_size > 0 {
+                        slh_sig_size as f64 / secp_sig_size as f64
+                    } else {
+                        0.0
+                    },
+                    slh_pk_sig_size,
+                    if secp_pk_sig_size > 0 {
+                        slh_pk_sig_size as f64 / secp_pk_sig_size as f64
+                    } else {
+                        0.0
+                    }
                 );
             }
             // Note: Any other lines within the size table block will keep their original content (e.g., comments)

@@ -16,10 +16,10 @@ keywords = ["bitcoin", "cryptography", "bip360", "p2mr", "tapscript"]
 hex = "0.4.3"
 libc = "0.2.191"
 bitmask-enum = "2.2.5"
-# Direct dep so getrandom 0.3's wasm_js backend unifies with rand_core 0.9
-# (getrandom ^0.3) and --cfg getrandom_backend="wasm_js" in .cargo/config.toml.
-# getrandom 0.4 is a separate copy and would not carry this feature onto 0.3.
-getrandom = { version = "0.3.4", features = ["wasm_js"] }
+# wasm32-unknown-unknown has no default getrandom 0.4 backend.
+# The wasm_js feature selects Crypto.getRandomValues. getrandom 0.4
+# does not treat getrandom_backend="wasm_js" as an opt-in backend.
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
 criterion = { version = "0.8.2", optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 
@@ -30,10 +30,12 @@ cmake = "0.1.58"
 
 [dev-dependencies]
 hex = "0.4.3"
-rand = "0.9.5"
+rand = "0.10.4"
 serde_json = "1.0.154"
 sha2 = "0.11.2"
-wasm-bindgen-test = "0.3.80"
+# 0.3.78 and newer require minicov =0.3.8. 0.3.77 is the newest
+# crates.io release whose minicov requirement is ^0.3.8, which includes 0.3.9.
+wasm-bindgen-test = "=0.3.77"
 
 [features]
 default = []

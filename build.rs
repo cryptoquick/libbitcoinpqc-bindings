@@ -2,33 +2,26 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// Keep in sync with libbitcoinpqc/CMakeLists.txt FetchContent GIT_TAG and wasm/bin/wasm_build.sh.
+// Clone fallback only. The tree under wasm/vendor/secp256k1 is v0.7.1
+// (1a53f4961f337b4d166c25fce72ef0dc88806618). Nix copies that snapshot
+// without .git, and the sandbox has no git. Do not rev-parse or re-clone
+// when the three translation units are already present.
 const SECP256K1_TAG: &str = "v0.7.1";
 const SECP256K1_COMMIT: &str = "1a53f4961f337b4d166c25fce72ef0dc88806618";
 
-fn secp256k1_vendor_commit(secp_dir: &Path) -> Option<String> {
-    let output = Command::new("git")
-        .args(["-C", secp_dir.to_str()?, "rev-parse", "HEAD"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+/// True when wasm/bin/wasm_build.sh would compile this tree in place.
+fn secp_sources_present(secp_dir: &Path) -> bool {
+    secp_dir.join("src/secp256k1.c").is_file()
+        && secp_dir.join("src/precomputed_ecmult.c").is_file()
+        && secp_dir.join("src/precomputed_ecmult_gen.c").is_file()
 }
 
-/// Fetch libsecp256k1 into wasm/vendor/ when missing or pinned commit mismatches.
+/// Use the vendored libsecp256k1 tree. Clone only when it is missing.
 fn ensure_secp256k1_vendor(manifest_dir: &Path) -> PathBuf {
     let secp_dir = manifest_dir.join("wasm/vendor/secp256k1");
-    let marker = secp_dir.join("src/secp256k1.c");
 
-    if marker.is_file() {
-        if secp256k1_vendor_commit(&secp_dir).as_deref() == Some(SECP256K1_COMMIT) {
-            return secp_dir;
-        }
-        eprintln!(
-            "libsecp256k1 vendor commit mismatch; re-fetching {SECP256K1_TAG} ({SECP256K1_COMMIT})"
-        );
+    if secp_sources_present(&secp_dir) {
+        return secp_dir;
     }
 
     if secp_dir.exists() {

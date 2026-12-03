@@ -12,7 +12,7 @@ CC_wasm32-unknown-unknown = { value = "wasm/clang-wasm32.sh", relative = true }
 
 [target.wasm32-unknown-unknown]
 runner = "wasm/wasm-test-runner.sh"
+# getrandom 0.4 selects wasm_js from the crate feature, not this cfg.
 rustflags = [
-  "--cfg", "getrandom_backend=\"wasm_js\"",
   "-C", "link-arg=-zstack-size=10485760",
 ]

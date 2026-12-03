@@ -1,10 +1,10 @@
-use std::collections::HashMap;
-use serde::{Deserialize, Serialize};
 use log::debug;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 // Add imports for the unified keypair
 use bitcoin::secp256k1::{SecretKey, XOnlyPublicKey};
-use bitcoinpqc::{KeyPair};
+use bitcoinpqc::KeyPair;
 
 /// Enum representing the type of leaf script to create
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,12 +24,18 @@ pub enum LeafScriptType {
 impl LeafScriptType {
     /// Check if this script type uses SLH-DSA
     pub fn uses_slh_dsa(&self) -> bool {
-        matches!(self, LeafScriptType::SlhDsaOnly | LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf)
+        matches!(
+            self,
+            LeafScriptType::SlhDsaOnly | LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf
+        )
     }
 
     /// Check if this script type uses Schnorr
     pub fn uses_schnorr(&self) -> bool {
-        matches!(self, LeafScriptType::SchnorrOnly | LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf)
+        matches!(
+            self,
+            LeafScriptType::SchnorrOnly | LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf
+        )
     }
 
     /// Check if this script type requires both signature types
@@ -52,7 +58,9 @@ impl LeafScriptType {
         match self {
             LeafScriptType::SlhDsaOnly => "SLH_DSA_ONLY".to_string(),
             LeafScriptType::SchnorrOnly => "SCHNORR_ONLY".to_string(),
-            LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf => "CONCATENATED_SCHNORR_AND_SLH_DSA".to_string(),
+            LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf => {
+                "CONCATENATED_SCHNORR_AND_SLH_DSA".to_string()
+            }
             LeafScriptType::Mixed => "MIXED".to_string(),
             LeafScriptType::NotApplicable => "NOT_APPLICABLE".to_string(),
         }
@@ -63,7 +71,9 @@ impl LeafScriptType {
         match s {
             "SLH_DSA_ONLY" => LeafScriptType::SlhDsaOnly,
             "SCHNORR_ONLY" => LeafScriptType::SchnorrOnly,
-            "CONCATENATED_SCHNORR_AND_SLH_DSA" => LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf,
+            "CONCATENATED_SCHNORR_AND_SLH_DSA" => {
+                LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf
+            }
             "MIXED" => LeafScriptType::Mixed,
             _ => LeafScriptType::NotApplicable,
         }
@@ -117,7 +127,6 @@ pub struct TestVector {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TestVectorGiven {
-
     #[serde(rename = "internalPubkey")]
     pub internal_pubkey: Option<String>,
 
@@ -134,14 +143,12 @@ pub struct TestVectorGiven {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TestVectorIntermediary {
-
     #[serde(default)]
     #[serde(rename = "leafHashes")]
     pub leaf_hashes: Vec<String>,
     #[serde(rename = "merkleRoot")]
-    pub merkle_root: Option<String>
+    pub merkle_root: Option<String>,
 }
-
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TestVectorExpected {
@@ -157,7 +164,7 @@ pub struct TestVectorExpected {
     #[serde(rename = "address")]
     pub address: Option<String>,
     #[serde(default)]
-    pub witness: Option<String>
+    pub witness: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -173,7 +180,6 @@ pub struct TVScriptLeaf {
 pub enum TVScriptTree {
     Leaf(TVScriptLeaf),
     Branch {
-
         // Box is used because Rust needs to know the exact size of types at compile time.
         // Without it, we'd have an infinitely size recursive type.
         // The enum itself is on the stack, but the Box fields within the Branch variant store pointers to heap-allocated ScriptTree values.
@@ -219,13 +225,17 @@ pub enum Direction {
 
 impl TVScriptTree {
     /// Implements a "post-order" traversal as follows: left, right, branch
-    pub fn traverse_with_depth<F: FnMut(&TVScriptTree, u8, Direction)>(&self, depth: u8, direction: Direction, f: &mut F) {
+    pub fn traverse_with_depth<F: FnMut(&TVScriptTree, u8, Direction)>(
+        &self,
+        depth: u8,
+        direction: Direction,
+        f: &mut F,
+    ) {
         match self {
             TVScriptTree::Branch { left, right } => {
-
                 right.traverse_with_depth(depth, Direction::Right, f); // Pass Right for right subtree
-                left.traverse_with_depth(depth, Direction::Left, f);   // Pass Left for left subtree
-                f(self, depth, direction);  // Pass the current node's direction
+                left.traverse_with_depth(depth, Direction::Left, f); // Pass Left for left subtree
+                f(self, depth, direction); // Pass the current node's direction
             }
             TVScriptTree::Leaf { .. } => {
                 f(self, depth, direction);
@@ -236,16 +246,21 @@ impl TVScriptTree {
     /// Traverses the tree visiting right subtree leaves first, then left subtree leaves.
     /// Depth increases by 1 at each branch level.
     /*
-             root (depth 0)
-            /            \
-        L0 (depth 1)    (subtree) (depth 1)
-                            /          \
-                    L1 (depth 2)    L2 (depth 2)
+            root (depth 0)
+           /            \
+       L0 (depth 1)    (subtree) (depth 1)
+                           /          \
+                   L1 (depth 2)    L2 (depth 2)
 
-        The new traversal will visit:
-            L1 at depth 2 -> L2 at depth 2 -> L0 at depth 1
-     */
-    pub fn traverse_with_right_subtree_first<F: FnMut(&TVScriptTree, u8, Direction)>(&self, depth: u8, direction: Direction, f: &mut F) {
+       The new traversal will visit:
+           L1 at depth 2 -> L2 at depth 2 -> L0 at depth 1
+    */
+    pub fn traverse_with_right_subtree_first<F: FnMut(&TVScriptTree, u8, Direction)>(
+        &self,
+        depth: u8,
+        direction: Direction,
+        f: &mut F,
+    ) {
         match self {
             TVScriptTree::Branch { left, right } => {
                 let next_depth = depth + 1;
@@ -337,7 +352,6 @@ impl std::process::Termination for SpendDetails {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UtxoReturn {
-
     pub script_pubkey_hex: String,
     pub bech32m_address: String,
     pub bitcoin_network: bitcoin::Network,

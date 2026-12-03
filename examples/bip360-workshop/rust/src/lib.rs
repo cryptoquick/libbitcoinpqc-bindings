@@ -1,28 +1,35 @@
 pub mod data_structures;
 pub mod error;
 
-use log::{debug, info, error};
+use bitcoin::hashes::{Hash, sha256};
+use bitcoin::key::{Parity, Secp256k1};
+use bitcoin::secp256k1::{Keypair, Message, SecretKey, schnorr::Signature};
+use bitcoin::{
+    Address, Amount, Network, OutPoint, PublicKey, Script, ScriptBuf, TxOut, WPubkeyHash,
+    XOnlyPublicKey,
+    blockdata::witness::Witness,
+    sighash::{Prevouts, SighashCache, TapSighash, TapSighashType},
+    taproot::{
+        ControlBlock, LeafVersion, NodeInfo, ScriptLeaves, TapLeafHash, TapNodeHash, TapTree,
+        TaprootBuilder, TaprootMerkleBranch, TaprootSpendInfo,
+    },
+    transaction::{Sequence, Transaction},
+};
+use log::{debug, error, info};
+use once_cell::sync::Lazy;
+use rand::{RngExt as _, rng};
 use std::env;
 use std::io::Write;
-use rand::{rng, RngCore};
-use once_cell::sync::Lazy;
-use bitcoin::hashes::{sha256, Hash};
-use bitcoin::key::{Secp256k1, Parity};
-use bitcoin::secp256k1::{Message, SecretKey, Keypair, rand::rngs::OsRng, rand::thread_rng, rand::Rng, schnorr::Signature};
-use bitcoin::{ Amount, TxOut, WPubkeyHash,
-    Address, Network, OutPoint,
-    blockdata::witness::Witness,
-    Script, ScriptBuf, XOnlyPublicKey, PublicKey,
-    sighash::{SighashCache, TapSighashType, Prevouts, TapSighash},
-    taproot::{LeafVersion, NodeInfo, TapLeafHash, TapNodeHash, TapTree, ScriptLeaves, TaprootMerkleBranch, TaprootBuilder, TaprootSpendInfo, ControlBlock},
-    transaction::{Transaction, Sequence}
+
+use bitcoin::p2mr::{
+    P2MR_LEAF_VERSION, P2mrBuilder, P2mrControlBlock, P2mrScriptBuf, P2mrSpendInfo,
 };
 
-use bitcoin::p2mr::{P2mrScriptBuf, P2mrBuilder, P2mrSpendInfo, P2mrControlBlock, P2MR_LEAF_VERSION};
+use bitcoinpqc::{Algorithm, KeyPair, generate_keypair, sign, verify};
 
-use bitcoinpqc::{generate_keypair, Algorithm, KeyPair, sign, verify};
-
-use data_structures::{SpendDetails, UtxoReturn, TaptreeReturn, UnifiedKeypair, MultiKeypair, LeafScriptType};
+use data_structures::{
+    LeafScriptType, MultiKeypair, SpendDetails, TaptreeReturn, UnifiedKeypair, UtxoReturn,
+};
 
 /* Secp256k1 implements the Signing trait when it's initialized in signing mode.
    It's important to note that Secp256k1 has different capabilities depending on how it's constructed:
@@ -38,8 +45,14 @@ static SECP: Lazy<Secp256k1<bitcoin::secp256k1::All>> = Lazy::new(Secp256k1::new
 /// The LEAF_TO_SPEND_FROM_TYPE env var can override the type for the leaf of interest.
 ///
 /// Returns: (huffman_entries, keypairs_of_interest, script_buf_of_interest, actual_leaf_type)
-fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf)>, MultiKeypair, ScriptBuf, LeafScriptType) {
-
+fn create_huffman_tree(
+    leaf_script_type: LeafScriptType,
+) -> (
+    Vec<(u32, ScriptBuf)>,
+    MultiKeypair,
+    ScriptBuf,
+    LeafScriptType,
+) {
     let mut total_leaf_count: u32 = 1;
     if let Ok(env_value) = env::var("TOTAL_LEAF_COUNT") {
         if let Ok(parsed_value) = env_value.parse::<u32>() {
@@ -55,11 +68,14 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
     }
 
     // For Mixed mode, allow overriding the type of the leaf of interest
-    let leaf_to_spend_from_type: Option<LeafScriptType> = if leaf_script_type == LeafScriptType::Mixed {
-        env::var("LEAF_TO_SPEND_FROM_TYPE").ok().map(|s| LeafScriptType::from_string(&s))
-    } else {
-        None
-    };
+    let leaf_to_spend_from_type: Option<LeafScriptType> =
+        if leaf_script_type == LeafScriptType::Mixed {
+            env::var("LEAF_TO_SPEND_FROM_TYPE")
+                .ok()
+                .map(|s| LeafScriptType::from_string(&s))
+        } else {
+            None
+        };
 
     if total_leaf_count < 1 {
         panic!("total_leaf_count must be greater than 0");
@@ -68,7 +84,10 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
         panic!("leaf_to_spend_from must be less than total_leaf_count and greater than 0");
     }
 
-    debug!("Creating multi-leaf taptree with total_leaf_count: {}, leaf_to_spend_from: {}", total_leaf_count, leaf_to_spend_from);
+    debug!(
+        "Creating multi-leaf taptree with total_leaf_count: {}, leaf_to_spend_from: {}",
+        total_leaf_count, leaf_to_spend_from
+    );
     let mut huffman_entries: Vec<(u32, ScriptBuf)> = vec![];
     let mut keypairs_of_interest: Option<MultiKeypair> = None;
     let mut script_buf_of_interest: Option<ScriptBuf> = None;
@@ -105,7 +124,7 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
                 script_buf_bytes.extend_from_slice(&pubkey_bytes);
                 script_buf_bytes.push(0xac); // OP_CHECKSIG
                 script_buf = ScriptBuf::from_bytes(script_buf_bytes);
-            },
+            }
             LeafScriptType::SlhDsaOnly => {
                 let slh_dsa_keypair = acquire_slh_dsa_keypair();
                 keypairs = MultiKeypair::new_slh_dsa_only(slh_dsa_keypair);
@@ -115,7 +134,7 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
                 script_buf_bytes.extend_from_slice(&pubkey_bytes);
                 script_buf_bytes.push(0x7f); // OP_SUBSTR
                 script_buf = ScriptBuf::from_bytes(script_buf_bytes);
-            },
+            }
             LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf => {
                 // For combined scripts, we need both keypairs
                 let schnorr_keypair = acquire_schnorr_keypair();
@@ -126,8 +145,14 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
                 let slh_dsa_pubkey = keypairs.slh_dsa_keypair().unwrap().public_key_bytes();
 
                 // Debug: Print the private key used for script construction
-                info!("SLH-DSA DEBUG: Script construction using private key: {}", hex::encode(keypairs.slh_dsa_keypair().unwrap().secret_key_bytes()));
-                info!("SLH-DSA DEBUG: Script construction using public key: {}", hex::encode(&slh_dsa_pubkey));
+                info!(
+                    "SLH-DSA DEBUG: Script construction using private key: {}",
+                    hex::encode(keypairs.slh_dsa_keypair().unwrap().secret_key_bytes())
+                );
+                info!(
+                    "SLH-DSA DEBUG: Script construction using public key: {}",
+                    hex::encode(&slh_dsa_pubkey)
+                );
 
                 // Combined script: <Schnorr_PubKey> OP_CHECKSIG <SLH_DSA_PubKey> OP_SUBSTR OP_BOOLAND OP_VERIFY
                 let mut script_buf_bytes = vec![0x20]; // OP_PUSHBYTES_32
@@ -149,19 +174,26 @@ fn create_huffman_tree(leaf_script_type: LeafScriptType) -> (Vec<(u32, ScriptBuf
             }
         }
 
-            let random_weight = thread_rng().gen_range(0..total_leaf_count);
+        let random_weight = rng().random_range(0..total_leaf_count);
 
-            let huffman_entry = (random_weight, script_buf.clone());
-            huffman_entries.push(huffman_entry);
-            if leaf_index == leaf_to_spend_from {
-                keypairs_of_interest = Some(keypairs);
-                script_buf_of_interest = Some(script_buf.clone());
-                actual_leaf_type_of_interest = effective_script_type;
-                debug!("Selected leaf {}: type: {:?}, weight: {}, script: {:?}",
-                    leaf_index, effective_script_type, random_weight, script_buf);
-            }
+        let huffman_entry = (random_weight, script_buf.clone());
+        huffman_entries.push(huffman_entry);
+        if leaf_index == leaf_to_spend_from {
+            keypairs_of_interest = Some(keypairs);
+            script_buf_of_interest = Some(script_buf.clone());
+            actual_leaf_type_of_interest = effective_script_type;
+            debug!(
+                "Selected leaf {}: type: {:?}, weight: {}, script: {:?}",
+                leaf_index, effective_script_type, random_weight, script_buf
+            );
+        }
     }
-    return (huffman_entries, keypairs_of_interest.unwrap(), script_buf_of_interest.unwrap(), actual_leaf_type_of_interest);
+    return (
+        huffman_entries,
+        keypairs_of_interest.unwrap(),
+        script_buf_of_interest.unwrap(),
+        actual_leaf_type_of_interest,
+    );
 }
 
 /// Parses the TAP_TREE_LOCK_TYPE environment variable and returns the corresponding LeafScriptType.
@@ -178,10 +210,15 @@ pub fn tap_tree_lock_type() -> LeafScriptType {
         Ok(value) => match value.as_str() {
             "SLH_DSA_ONLY" => LeafScriptType::SlhDsaOnly,
             "SCHNORR_ONLY" => LeafScriptType::SchnorrOnly,
-            "CONCATENATED_SCHNORR_AND_SLH_DSA" => LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf,
+            "CONCATENATED_SCHNORR_AND_SLH_DSA" => {
+                LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf
+            }
             "MIXED" => LeafScriptType::Mixed,
             _ => {
-                error!("Invalid TAP_TREE_LOCK_TYPE '{}'. Must be one of: SLH_DSA_ONLY, SCHNORR_ONLY, CONCATENATED_SCHNORR_AND_SLH_DSA, MIXED", value);
+                error!(
+                    "Invalid TAP_TREE_LOCK_TYPE '{}'. Must be one of: SLH_DSA_ONLY, SCHNORR_ONLY, CONCATENATED_SCHNORR_AND_SLH_DSA, MIXED",
+                    value
+                );
                 std::process::exit(1);
             }
         },
@@ -195,40 +232,55 @@ pub fn tap_tree_lock_type() -> LeafScriptType {
 pub fn create_p2mr_multi_leaf_taptree() -> TaptreeReturn {
     let leaf_script_type = tap_tree_lock_type();
 
-    let (huffman_entries, keypairs_of_interest, script_buf_of_interest, actual_leaf_type) = create_huffman_tree(leaf_script_type);
+    let (huffman_entries, keypairs_of_interest, script_buf_of_interest, actual_leaf_type) =
+        create_huffman_tree(leaf_script_type);
     let p2mr_builder: P2mrBuilder = P2mrBuilder::with_huffman_tree(huffman_entries).unwrap();
 
-
     let p2mr_spend_info: P2mrSpendInfo = p2mr_builder.clone().finalize().unwrap();
-    let merkle_root:TapNodeHash = p2mr_spend_info.merkle_root.unwrap();
+    let merkle_root: TapNodeHash = p2mr_spend_info.merkle_root.unwrap();
 
-
-    let tap_tree: TapTree = p2mr_builder.clone().into_inner().try_into_taptree().unwrap();
+    let tap_tree: TapTree = p2mr_builder
+        .clone()
+        .into_inner()
+        .try_into_taptree()
+        .unwrap();
     let mut script_leaves: ScriptLeaves = tap_tree.script_leaves();
     let script_leaf = script_leaves
         .find(|leaf| leaf.script() == script_buf_of_interest.as_script())
         .expect("Script leaf not found");
 
-    let merkle_root_node_info: NodeInfo = p2mr_builder.clone().into_inner().try_into_node_info().unwrap();
+    let merkle_root_node_info: NodeInfo = p2mr_builder
+        .clone()
+        .into_inner()
+        .try_into_node_info()
+        .unwrap();
     let merkle_root: TapNodeHash = merkle_root_node_info.node_hash();
 
-    let leaf_hash: TapLeafHash = TapLeafHash::from_script(script_leaf.script(), LeafVersion::from_consensus(P2MR_LEAF_VERSION).unwrap());
+    let leaf_hash: TapLeafHash = TapLeafHash::from_script(
+        script_leaf.script(),
+        LeafVersion::from_consensus(P2MR_LEAF_VERSION).unwrap(),
+    );
 
     // Convert leaf hash to big-endian for display (like Bitcoin Core)
     let mut leaf_hash_bytes = leaf_hash.as_raw_hash().to_byte_array().to_vec();
     leaf_hash_bytes.reverse();
 
-    info!("leaf_hash: {}, merkle_root: {}, merkle_root: {}",
+    info!(
+        "leaf_hash: {}, merkle_root: {}, merkle_root: {}",
         hex::encode(leaf_hash_bytes),
         merkle_root,
-        merkle_root);
+        merkle_root
+    );
 
     let leaf_script = script_leaf.script();
     let merkle_branch: &TaprootMerkleBranch = script_leaf.merkle_branch();
 
-    info!("Leaf script: {}, merkle branch: {:?}", leaf_script, merkle_branch);
+    info!(
+        "Leaf script: {}, merkle branch: {:?}",
+        leaf_script, merkle_branch
+    );
 
-    let control_block: P2mrControlBlock = P2mrControlBlock{
+    let control_block: P2mrControlBlock = P2mrControlBlock {
         merkle_branch: merkle_branch.clone(),
     };
 
@@ -238,7 +290,8 @@ pub fn create_p2mr_multi_leaf_taptree() -> TaptreeReturn {
     let control_block_hex: String = hex::encode(control_block.serialize());
 
     return TaptreeReturn {
-        leaf_script_priv_keys_hex: keypairs_of_interest.secret_key_bytes()
+        leaf_script_priv_keys_hex: keypairs_of_interest
+            .secret_key_bytes()
             .into_iter()
             .map(|bytes| hex::encode(bytes))
             .collect(),
@@ -250,15 +303,18 @@ pub fn create_p2mr_multi_leaf_taptree() -> TaptreeReturn {
 }
 
 pub fn create_p2tr_multi_leaf_taptree(p2tr_internal_pubkey_hex: String) -> TaptreeReturn {
-
-    let (huffman_entries, keypairs_of_interest, script_buf_of_interest, actual_leaf_type) = create_huffman_tree(LeafScriptType::SchnorrOnly);
+    let (huffman_entries, keypairs_of_interest, script_buf_of_interest, actual_leaf_type) =
+        create_huffman_tree(LeafScriptType::SchnorrOnly);
 
     let pub_key_string = format!("02{}", p2tr_internal_pubkey_hex);
     let internal_pubkey: PublicKey = pub_key_string.parse::<PublicKey>().unwrap();
     let internal_xonly_pubkey: XOnlyPublicKey = internal_pubkey.inner.into();
 
     let p2tr_builder: TaprootBuilder = TaprootBuilder::with_huffman_tree(huffman_entries).unwrap();
-    let p2tr_spend_info: TaprootSpendInfo = p2tr_builder.clone().finalize(&SECP, internal_xonly_pubkey).unwrap();
+    let p2tr_spend_info: TaprootSpendInfo = p2tr_builder
+        .clone()
+        .finalize(&SECP, internal_xonly_pubkey)
+        .unwrap();
     let merkle_root: TapNodeHash = p2tr_spend_info.merkle_root().unwrap();
 
     // During taproot construction, the internal key is "tweaked" by adding a scalar (the tap tweak hash) to it.
@@ -268,10 +324,20 @@ pub fn create_p2tr_multi_leaf_taptree(p2tr_internal_pubkey_hex: String) -> Taptr
     let output_key_parity: Parity = p2tr_spend_info.output_key_parity();
     let output_key: XOnlyPublicKey = p2tr_spend_info.output_key().into();
 
-    info!("keypairs_of_interest: \n\tsecret_bytes: {:?} \n\tpubkeys: {:?} \n\tmerkle_root: {}",
-        keypairs_of_interest.secret_key_bytes().iter().map(|bytes| hex::encode(bytes)).collect::<Vec<_>>(),  // secret_bytes returns big endian
-        keypairs_of_interest.public_key_bytes().iter().map(|bytes| hex::encode(bytes)).collect::<Vec<_>>(),  // serialize returns little endian
-        merkle_root);
+    info!(
+        "keypairs_of_interest: \n\tsecret_bytes: {:?} \n\tpubkeys: {:?} \n\tmerkle_root: {}",
+        keypairs_of_interest
+            .secret_key_bytes()
+            .iter()
+            .map(|bytes| hex::encode(bytes))
+            .collect::<Vec<_>>(), // secret_bytes returns big endian
+        keypairs_of_interest
+            .public_key_bytes()
+            .iter()
+            .map(|bytes| hex::encode(bytes))
+            .collect::<Vec<_>>(), // serialize returns little endian
+        merkle_root
+    );
 
     let tap_tree: TapTree = p2tr_builder.clone().try_into_taptree().unwrap();
     let mut script_leaves: ScriptLeaves = tap_tree.script_leaves();
@@ -280,9 +346,12 @@ pub fn create_p2tr_multi_leaf_taptree(p2tr_internal_pubkey_hex: String) -> Taptr
         .expect("Script leaf not found");
     let leaf_script = script_leaf.script().to_hex_string();
     let merkle_branch: &TaprootMerkleBranch = script_leaf.merkle_branch();
-    debug!("Leaf script: {}, merkle branch: {:?}", leaf_script, merkle_branch);
+    debug!(
+        "Leaf script: {}, merkle branch: {:?}",
+        leaf_script, merkle_branch
+    );
 
-    let control_block: ControlBlock = ControlBlock{
+    let control_block: ControlBlock = ControlBlock {
         leaf_version: LeafVersion::TapScript,
         output_key_parity: output_key_parity,
         internal_key: internal_xonly_pubkey,
@@ -291,11 +360,13 @@ pub fn create_p2tr_multi_leaf_taptree(p2tr_internal_pubkey_hex: String) -> Taptr
     let control_block_hex: String = hex::encode(control_block.serialize());
 
     // Not a requirement but useful to demonstrate what Bitcoin Core does as the verifier when spending from a p2tr UTXO
-    let verify: bool = verify_taproot_commitment(control_block_hex.clone(), output_key, script_leaf.script());
+    let verify: bool =
+        verify_taproot_commitment(control_block_hex.clone(), output_key, script_leaf.script());
     info!("verify_taproot_commitment: {}", verify);
 
     return TaptreeReturn {
-        leaf_script_priv_keys_hex: keypairs_of_interest.secret_key_bytes()
+        leaf_script_priv_keys_hex: keypairs_of_interest
+            .secret_key_bytes()
             .into_iter()
             .map(|bytes| hex::encode(bytes))
             .collect(),
@@ -318,7 +389,10 @@ pub fn get_bitcoin_network() -> Network {
             "testnet" => Network::Testnet,
             "signet" => Network::Signet,
             _ => {
-                debug!("Invalid BITCOIN_NETWORK value '{}', using default Regtest network", network_str);
+                debug!(
+                    "Invalid BITCOIN_NETWORK value '{}', using default Regtest network",
+                    network_str
+                );
                 Network::Regtest
             }
         };
@@ -328,9 +402,9 @@ pub fn get_bitcoin_network() -> Network {
 }
 
 pub fn create_p2mr_utxo(merkle_root_hex: String) -> UtxoReturn {
-
-    let merkle_root_bytes= hex::decode(merkle_root_hex.clone()).unwrap();
-    let merkle_root: TapNodeHash = TapNodeHash::from_byte_array(merkle_root_bytes.try_into().unwrap());
+    let merkle_root_bytes = hex::decode(merkle_root_hex.clone()).unwrap();
+    let merkle_root: TapNodeHash =
+        TapNodeHash::from_byte_array(merkle_root_bytes.try_into().unwrap());
 
     /* commit (in scriptPubKey) to the merkle root of all the script path leaves. ie:
         This output key is what gets committed to in the final P2MR address (ie: scriptPubKey)
@@ -350,7 +424,6 @@ pub fn create_p2mr_utxo(merkle_root_hex: String) -> UtxoReturn {
         bech32m_address: bech32m_address.to_string(),
         bitcoin_network,
     };
-
 }
 
 // Given script path p2tr or p2mr UTXO details, spend to p2wpkh
@@ -364,11 +437,10 @@ pub fn pay_to_p2wpkh_tx(
     leaf_script_priv_keys_bytes: Vec<Vec<u8>>, // Changed to support multiple private keys
     spend_output_pubkey_hash_bytes: Vec<u8>,
     spend_output_amount_sats: u64,
-    leaf_script_type: LeafScriptType
+    leaf_script_type: LeafScriptType,
 ) -> SpendDetails {
-
-    let mut txid_little_endian = funding_tx_id_bytes.clone();  // initially in big endian format
-    txid_little_endian.reverse();  // convert to little endian format
+    let mut txid_little_endian = funding_tx_id_bytes.clone(); // initially in big endian format
+    txid_little_endian.reverse(); // convert to little endian format
 
     // vin: Create TxIn from the input utxo
     // Details of this input tx are not known at this point
@@ -382,7 +454,8 @@ pub fn pay_to_p2wpkh_tx(
         witness: bitcoin::Witness::new(), // Empty for now, will be filled with signature and pubkey after signing
     };
 
-    let spend_wpubkey_hash = WPubkeyHash::from_byte_array(spend_output_pubkey_hash_bytes.try_into().unwrap());
+    let spend_wpubkey_hash =
+        WPubkeyHash::from_byte_array(spend_output_pubkey_hash_bytes.try_into().unwrap());
     let spend_output: TxOut = TxOut {
         value: Amount::from_sat(spend_output_amount_sats),
         script_pubkey: ScriptBuf::new_p2wpkh(&spend_wpubkey_hash),
@@ -401,9 +474,9 @@ pub fn pay_to_p2wpkh_tx(
     let leaf_hash: TapLeafHash = TapLeafHash::from_script(&leaf_script, LeafVersion::TapScript);
 
     /*  prevouts parameter tells the sighash algorithm:
-            1. The value of each input being spent (needed for fee calculation and sighash computation)
-            2. The scriptPubKey of each input being spent (ie: type of output & how to validate the spend)
-     */
+           1. The value of each input being spent (needed for fee calculation and sighash computation)
+           2. The scriptPubKey of each input being spent (ie: type of output & how to validate the spend)
+    */
     let prevouts = vec![TxOut {
         value: Amount::from_sat(funding_utxo_amount_sats),
         script_pubkey: ScriptBuf::from_bytes(funding_script_pubkey_bytes.clone()),
@@ -417,12 +490,14 @@ pub fn pay_to_p2wpkh_tx(
     let mut tapscript_sighash_cache = SighashCache::new(&mut unsigned_spend_tx);
 
     // Compute the sighash
-    let tapscript_sighash: TapSighash = tapscript_sighash_cache.taproot_script_spend_signature_hash(
-        spending_tx_input_index, // input_index
-        &Prevouts::All(&prevouts),
-        leaf_hash,
-        TapSighashType::All
-    ).unwrap();
+    let tapscript_sighash: TapSighash = tapscript_sighash_cache
+        .taproot_script_spend_signature_hash(
+            spending_tx_input_index, // input_index
+            &Prevouts::All(&prevouts),
+            leaf_hash,
+            TapSighashType::All,
+        )
+        .unwrap();
 
     info!("sighash: {:?}", tapscript_sighash);
 
@@ -436,14 +511,18 @@ pub fn pay_to_p2wpkh_tx(
                 panic!("SlhDsaOnly requires exactly one private key");
             }
             let secret_key: bitcoinpqc::SecretKey = bitcoinpqc::SecretKey::try_from_slice(
-                Algorithm::SLH_DSA_128S, &leaf_script_priv_keys_bytes[0]).unwrap();
-            let signature = sign(&secret_key, spend_msg.as_ref()).expect("Failed to sign with SLH-DSA-128S");
+                Algorithm::SLH_DSA_128S,
+                &leaf_script_priv_keys_bytes[0],
+            )
+            .unwrap();
+            let signature =
+                sign(&secret_key, spend_msg.as_ref()).expect("Failed to sign with SLH-DSA-128S");
             debug!("SlhDsaOnly signature.bytes: {:?}", signature.bytes.len());
             let mut sig_bytes_with_sighash = signature.bytes.clone();
             sig_bytes_with_sighash.push(TapSighashType::All as u8);
             derived_witness.push(&sig_bytes_with_sighash);
             sig_bytes = signature.bytes;
-        },
+        }
         LeafScriptType::SchnorrOnly => {
             if leaf_script_priv_keys_bytes.len() != 1 {
                 panic!("SchnorrOnly requires exactly one private key");
@@ -454,42 +533,60 @@ pub fn pay_to_p2wpkh_tx(
             // Spending a p2tr UTXO thus using Schnorr signature
             // The aux_rand parameter ensures that signing the same message with the same key produces the same signature
             // Otherwise (without providing aux_rand), the secp256k1 library internally generates a random nonce for each signature
-            let signature: bitcoin::secp256k1::schnorr::Signature = SECP.sign_schnorr_with_aux_rand(
-                &spend_msg,
-                &secret_key.keypair(&SECP),
-                &[0u8; 32] // 32 zero bytes of auxiliary random data
-            );
+            let signature: bitcoin::secp256k1::schnorr::Signature = SECP
+                .sign_schnorr_with_aux_rand(
+                    &spend_msg,
+                    &secret_key.keypair(&SECP),
+                    &[0u8; 32], // 32 zero bytes of auxiliary random data
+                );
             sig_bytes = signature.serialize().to_vec();
             let mut sig_bytes_with_sighash = sig_bytes.clone();
             sig_bytes_with_sighash.push(TapSighashType::All as u8);
             derived_witness.push(&sig_bytes_with_sighash);
             debug!("SchnorrOnly signature bytes: {:?}", sig_bytes.len());
-        },
+        }
         LeafScriptType::ConcatenatedSchnorrAndSlhDsaSameLeaf => {
             if leaf_script_priv_keys_bytes.len() != 2 {
-                panic!("SchnorrAndSlhDsa requires exactly two private keys (Schnorr first, then SLH-DSA)");
+                panic!(
+                    "SchnorrAndSlhDsa requires exactly two private keys (Schnorr first, then SLH-DSA)"
+                );
             }
 
             // Generate Schnorr signature (first key)
-            let schnorr_secret_key = SecretKey::from_slice(&leaf_script_priv_keys_bytes[0]).unwrap();
-            let schnorr_signature: bitcoin::secp256k1::schnorr::Signature = SECP.sign_schnorr_with_aux_rand(
-                &spend_msg,
-                &schnorr_secret_key.keypair(&SECP),
-                &[0u8; 32] // 32 zero bytes of auxiliary random data
-            );
+            let schnorr_secret_key =
+                SecretKey::from_slice(&leaf_script_priv_keys_bytes[0]).unwrap();
+            let schnorr_signature: bitcoin::secp256k1::schnorr::Signature = SECP
+                .sign_schnorr_with_aux_rand(
+                    &spend_msg,
+                    &schnorr_secret_key.keypair(&SECP),
+                    &[0u8; 32], // 32 zero bytes of auxiliary random data
+                );
             // Build combined signature for return value (without sighash bytes)
             let mut combined_sig_bytes = schnorr_signature.serialize().to_vec();
-            debug!("SchnorrAndSlhDsa schnorr_sig_bytes: {:?}", combined_sig_bytes.len());
+            debug!(
+                "SchnorrAndSlhDsa schnorr_sig_bytes: {:?}",
+                combined_sig_bytes.len()
+            );
 
             // Generate SLH-DSA signature (second key)
             let slh_dsa_secret_key: bitcoinpqc::SecretKey = bitcoinpqc::SecretKey::try_from_slice(
-                Algorithm::SLH_DSA_128S, &leaf_script_priv_keys_bytes[1]).unwrap();
+                Algorithm::SLH_DSA_128S,
+                &leaf_script_priv_keys_bytes[1],
+            )
+            .unwrap();
 
             // Debug: Print the private key being used for signature creation
-            info!("SLH-DSA DEBUG: Using private key for signature creation: {}", hex::encode(&leaf_script_priv_keys_bytes[1]));
+            info!(
+                "SLH-DSA DEBUG: Using private key for signature creation: {}",
+                hex::encode(&leaf_script_priv_keys_bytes[1])
+            );
 
-            let slh_dsa_signature = sign(&slh_dsa_secret_key, spend_msg.as_ref()).expect("Failed to sign with SLH-DSA-128S");
-            debug!("SchnorrAndSlhDsa slh_dsa_signature.bytes: {:?}", slh_dsa_signature.bytes.len());
+            let slh_dsa_signature = sign(&slh_dsa_secret_key, spend_msg.as_ref())
+                .expect("Failed to sign with SLH-DSA-128S");
+            debug!(
+                "SchnorrAndSlhDsa slh_dsa_signature.bytes: {:?}",
+                slh_dsa_signature.bytes.len()
+            );
 
             // Add SLH-DSA signature to combined signature for return value
             combined_sig_bytes.extend_from_slice(&slh_dsa_signature.bytes);
@@ -504,7 +601,9 @@ pub fn pay_to_p2wpkh_tx(
         }
         LeafScriptType::Mixed => {
             // Mixed is not a valid type for spending - the actual leaf type should be used
-            panic!("LeafScriptType::Mixed is not valid for spending. Use the actual leaf type (SchnorrOnly or SlhDsaOnly).");
+            panic!(
+                "LeafScriptType::Mixed is not valid for spending. Use the actual leaf type (SchnorrOnly or SlhDsaOnly)."
+            );
         }
         LeafScriptType::NotApplicable => {
             panic!("LeafScriptType::NotApplicable is not applicable");
@@ -517,7 +616,9 @@ pub fn pay_to_p2wpkh_tx(
     let derived_witness_vec: Vec<u8> = derived_witness.iter().flatten().cloned().collect();
 
     // Update the witness data for the tx's first input (index 0)
-    *tapscript_sighash_cache.witness_mut(spending_tx_input_index).unwrap() = derived_witness;
+    *tapscript_sighash_cache
+        .witness_mut(spending_tx_input_index)
+        .unwrap() = derived_witness;
 
     // Get the signed transaction.
     let signed_tx_obj: &mut Transaction = tapscript_sighash_cache.into_transaction();
@@ -532,18 +633,17 @@ pub fn pay_to_p2wpkh_tx(
     };
 }
 
-
 pub fn create_p2tr_utxo(merkle_root_hex: String, internal_pubkey_hex: String) -> UtxoReturn {
-
-    let merkle_root_bytes= hex::decode(merkle_root_hex.clone()).unwrap();
-    let merkle_root: TapNodeHash = TapNodeHash::from_byte_array(merkle_root_bytes.try_into().unwrap());
+    let merkle_root_bytes = hex::decode(merkle_root_hex.clone()).unwrap();
+    let merkle_root: TapNodeHash =
+        TapNodeHash::from_byte_array(merkle_root_bytes.try_into().unwrap());
 
     let pub_key_string = format!("02{}", internal_pubkey_hex);
     let internal_pubkey: PublicKey = pub_key_string.parse::<PublicKey>().unwrap();
     let internal_xonly_pubkey: XOnlyPublicKey = internal_pubkey.inner.into();
 
-
-    let script_buf: ScriptBuf = ScriptBuf::new_p2tr(&SECP, internal_xonly_pubkey, Option::Some(merkle_root));
+    let script_buf: ScriptBuf =
+        ScriptBuf::new_p2tr(&SECP, internal_xonly_pubkey, Option::Some(merkle_root));
     let script: &Script = script_buf.as_script();
     let script_pubkey = script.to_hex_string();
 
@@ -555,7 +655,7 @@ pub fn create_p2tr_utxo(merkle_root_hex: String, internal_pubkey_hex: String) ->
         &SECP,
         internal_xonly_pubkey,
         Option::Some(merkle_root),
-        bitcoin_network
+        bitcoin_network,
     );
 
     return UtxoReturn {
@@ -563,22 +663,19 @@ pub fn create_p2tr_utxo(merkle_root_hex: String, internal_pubkey_hex: String) ->
         bech32m_address: bech32m_address.to_string(),
         bitcoin_network,
     };
-
 }
-
 
 // https://learnmeabitcoin.com/technical/upgrades/taproot/#examples
 pub fn tagged_hash(tag: &str, data: &[u8]) -> String {
-
     // Create a hash of the tag first
     let tag_hash = sha256::Hash::hash(tag.as_bytes());
 
     // Create preimage:  tag_hash || tag_hash || message
     // tag_hash is prefixed twice so that the prefix is 64 bytes in total
     let mut preimage = sha256::Hash::engine();
-    preimage.write_all(&tag_hash.to_byte_array()).unwrap();  // First tag hash
-    preimage.write_all(&tag_hash.to_byte_array()).unwrap();  // Second tag hash
-    preimage.write_all(data).unwrap();       // Message data
+    preimage.write_all(&tag_hash.to_byte_array()).unwrap(); // First tag hash
+    preimage.write_all(&tag_hash.to_byte_array()).unwrap(); // Second tag hash
+    preimage.write_all(data).unwrap(); // Message data
     let hash = sha256::Hash::from_engine(preimage).to_byte_array();
     hex::encode(hash)
 }
@@ -614,27 +711,27 @@ fn compact_size(n: u64) -> Vec<u8> {
 }
 
 pub fn acquire_schnorr_keypair() -> UnifiedKeypair {
-
-    /*  OsRng typically draws from the OS's entropy pool (hardware random num generators, system events, etc), ie:
-        *   1.  $ cat /proc/sys/kernel/random/entropy_avail
-        *   2.  $ sudo dmesg | grep -i "random\|rng\|entropy"
-
-        The Linux kernel's RNG (/dev/random and /dev/urandom) typically combines multiple entropy sources: ie:
-        *   Hardware RNG (if available)
-        *   CPU RNG instructions (RDRAND/RDSEED)
-        *   Hardware events (disk I/O, network packets, keyboard/mouse input)
-        *   Timer jitter
-        *   Interrupt timing
-    */
-    let keypair = Keypair::new(&SECP, &mut OsRng);
+    // rand::rng draws from the operating system entropy pool.
+    // SecretKey::from_slice rejects scalars outside the curve order, so sample until one is valid.
+    let secret_key = loop {
+        let mut bytes = [0u8; 32];
+        rng().fill(&mut bytes);
+        if let Ok(secret_key) = SecretKey::from_slice(&bytes) {
+            break secret_key;
+        }
+    };
+    let keypair = Keypair::from_secret_key(&SECP, &secret_key);
 
     let privkey: SecretKey = keypair.secret_key();
     let pubkey: (XOnlyPublicKey, Parity) = XOnlyPublicKey::from_keypair(&keypair);
     UnifiedKeypair::new_schnorr(privkey, pubkey.0)
 }
 
-pub fn verify_schnorr_signature_via_bytes(signature: &[u8], message: &[u8], pubkey_bytes: &[u8]) -> bool {
-
+pub fn verify_schnorr_signature_via_bytes(
+    signature: &[u8],
+    message: &[u8],
+    pubkey_bytes: &[u8],
+) -> bool {
     // schnorr is 64 bytes so remove possible trailing Sighash Type byte if present
     let mut sig_bytes = signature.to_vec();
     if sig_bytes.len() == 65 {
@@ -647,25 +744,31 @@ pub fn verify_schnorr_signature_via_bytes(signature: &[u8], message: &[u8], pubk
 }
 
 pub fn verify_slh_dsa_via_bytes(signature: &[u8], message: &[u8], pubkey_bytes: &[u8]) -> bool {
-
     // Remove possible trailing Sighash Type byte if present (SLH-DSA-128S is 7856 bytes, so 7857 would indicate SIGHASH byte)
     let mut sig_bytes = signature.to_vec();
     if sig_bytes.len() == 7857 {
         sig_bytes.pop(); // Remove the last byte
     }
 
-    info!("verify_slh_dsa_via_bytes: signature length: {:?}, message: {:?}, pubkey_bytes: {:?}",
+    info!(
+        "verify_slh_dsa_via_bytes: signature length: {:?}, message: {:?}, pubkey_bytes: {:?}",
         sig_bytes.len(),
         hex::encode(message),
-        hex::encode(pubkey_bytes));
+        hex::encode(pubkey_bytes)
+    );
 
-    let signature = bitcoinpqc::Signature::try_from_slice(Algorithm::SLH_DSA_128S, &sig_bytes).unwrap();
-    let public_key: bitcoinpqc::PublicKey = bitcoinpqc::PublicKey::try_from_slice(Algorithm::SLH_DSA_128S, pubkey_bytes).unwrap();
+    let signature =
+        bitcoinpqc::Signature::try_from_slice(Algorithm::SLH_DSA_128S, &sig_bytes).unwrap();
+    let public_key: bitcoinpqc::PublicKey =
+        bitcoinpqc::PublicKey::try_from_slice(Algorithm::SLH_DSA_128S, pubkey_bytes).unwrap();
     verify(&public_key, message, &signature).is_ok()
 }
 
-pub fn verify_schnorr_signature(mut signature: Signature, message: Message, pubkey: XOnlyPublicKey) -> bool {
-
+pub fn verify_schnorr_signature(
+    mut signature: Signature,
+    message: Message,
+    pubkey: XOnlyPublicKey,
+) -> bool {
     // schnorr is 64 bytes so remove possible trailing Sighash Type byte if present
     if signature.serialize().to_vec().len() == 65 {
         let mut sig_bytes = signature.serialize().to_vec();
@@ -674,25 +777,30 @@ pub fn verify_schnorr_signature(mut signature: Signature, message: Message, pubk
     }
     let is_valid: bool = SECP.verify_schnorr(&signature, &message, &pubkey).is_ok();
     if !is_valid {
-        error!("verify schnorr failed:\n\tsignature: {:?}\n\tmessage: {:?}\n\tpubkey: {:?}",
-          signature,
-          message,
-          hex::encode(pubkey.serialize()));
+        error!(
+            "verify schnorr failed:\n\tsignature: {:?}\n\tmessage: {:?}\n\tpubkey: {:?}",
+            signature,
+            message,
+            hex::encode(pubkey.serialize())
+        );
     }
     is_valid
 }
 
 /*  1. Re-constructs merkle_root from merkle_path (found in control_block) and provided script.
-    2. Determines the parity of the output key via the control byte (found in the control block).
-        - the parity bit indicates whether the output key has an even or odd Y-coordinate
-    3. Computes the tap tweak hash using the internal key and reconstructed merkle root.
-        - tap_tweak_hash = tagged_hash("TapTweak", internal_key || merkle_root)
-    4. Verifies that the provided output key can be derived from the internal key using the tweak.
-        - tap_tweak_hash = tagged_hash("TapTweak", internal_key || merkle_root)
-    5. This proves the script is committed to in the taptree described by the output key.
- */
-pub fn verify_taproot_commitment(control_block_hex: String, output_key: XOnlyPublicKey, script: &Script) -> bool {
-
+   2. Determines the parity of the output key via the control byte (found in the control block).
+       - the parity bit indicates whether the output key has an even or odd Y-coordinate
+   3. Computes the tap tweak hash using the internal key and reconstructed merkle root.
+       - tap_tweak_hash = tagged_hash("TapTweak", internal_key || merkle_root)
+   4. Verifies that the provided output key can be derived from the internal key using the tweak.
+       - tap_tweak_hash = tagged_hash("TapTweak", internal_key || merkle_root)
+   5. This proves the script is committed to in the taptree described by the output key.
+*/
+pub fn verify_taproot_commitment(
+    control_block_hex: String,
+    output_key: XOnlyPublicKey,
+    script: &Script,
+) -> bool {
     let control_block_bytes = hex::decode(control_block_hex).unwrap();
     let control_block: ControlBlock = ControlBlock::decode(&control_block_bytes).unwrap();
 
@@ -708,12 +816,12 @@ fn acquire_slh_dsa_keypair() -> UnifiedKeypair {
     */
     let random_data = get_random_bytes(128);
     let keypair: KeyPair = generate_keypair(Algorithm::SLH_DSA_128S, &random_data)
-            .expect("Failed to generate SLH-DSA-128S keypair");
+        .expect("Failed to generate SLH-DSA-128S keypair");
     UnifiedKeypair::new_slh_dsa(keypair)
 }
 
 fn get_random_bytes(size: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; size];
-    rng().fill_bytes(&mut bytes);
+    rng().fill(&mut bytes);
     bytes
 }

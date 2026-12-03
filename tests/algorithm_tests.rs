@@ -8,7 +8,7 @@ mod secp_golden_vectors;
 mod slh_golden_vectors;
 
 use hex::decode as hex_decode;
-use rand::{rng, RngCore};
+use rand::{rng, RngExt};
 
 use bitcoinpqc::{
     algorithm_from_index, generate_keypair, public_key_size, secret_key_size, sign, signature_size,
@@ -41,7 +41,7 @@ fn keygen_entropy(algorithm: Algorithm) -> Vec<u8> {
         SLH_DSA_SHA2_TEST_ENTROPY.to_vec()
     } else {
         let mut bytes = vec![0u8; 32];
-        rng().fill_bytes(&mut bytes);
+        rng().fill(&mut bytes);
         bytes
     }
 }

@@ -1,16 +1,16 @@
-use rand::{rng, RngCore};
+use rand::{RngExt, rng};
 
-use bitcoinpqc::{generate_keypair, sign, verify, Algorithm, KeyPair};
+use bitcoinpqc::{Algorithm, KeyPair, generate_keypair, sign, verify};
 
 fn main() {
     let _ = env_logger::try_init();
 
     /*
-      In SPHINCS+ (underlying algorithm of SLH-DSA), the random data is used to:
-        * Initialize hash function parameters within the key generation
-        * Seed the Merkle tree construction that forms the public key
-        * Generate the secret key components that enable signing
-     */
+     In SPHINCS+ (underlying algorithm of SLH-DSA), the random data is used to:
+       * Initialize hash function parameters within the key generation
+       * Seed the Merkle tree construction that forms the public key
+       * Generate the secret key components that enable signing
+    */
     let random_data = get_random_bytes(128);
     println!("Generated random data of size {}", random_data.len());
 
@@ -22,18 +22,19 @@ fn main() {
     println!("Message to sign: {message_bytes:?}");
 
     /*  No need to hash the message
-        1. Variable Input Size: SPHINCS+ can handle messages of arbitrary length directly
-        2. Internal Hashing: The SPHINCS+ algorithm internally handles message processing and hashing as part of its design
-        3. Hash-Based Design: SPHINCS+ is built on hash functions and Merkle trees, so it's designed to work with variable-length inputs
-        4. No Curve Constraints: Unlike elliptic curve schemes, SPHINCS+ doesn't have fixed field size requirements
+       1. Variable Input Size: SPHINCS+ can handle messages of arbitrary length directly
+       2. Internal Hashing: The SPHINCS+ algorithm internally handles message processing and hashing as part of its design
+       3. Hash-Based Design: SPHINCS+ is built on hash functions and Merkle trees, so it's designed to work with variable-length inputs
+       4. No Curve Constraints: Unlike elliptic curve schemes, SPHINCS+ doesn't have fixed field size requirements
 
-        SLH-DSA doesn't use nonces like Schnorr does.
-        With SLH-DSA, randomness is built into the key generation process only ( and not the signing process; ie: SECP256K1)
-        Thus, no need for aux_rand data fed to the signature function.
-        The signing algorithm is deterministic and doesn't require random input during signing.
-     */
+       SLH-DSA doesn't use nonces like Schnorr does.
+       With SLH-DSA, randomness is built into the key generation process only ( and not the signing process; ie: SECP256K1)
+       Thus, no need for aux_rand data fed to the signature function.
+       The signing algorithm is deterministic and doesn't require random input during signing.
+    */
 
-    let signature = sign(&keypair.secret_key, message_bytes).expect("Failed to sign with SLH-DSA-128S");
+    let signature =
+        sign(&keypair.secret_key, message_bytes).expect("Failed to sign with SLH-DSA-128S");
 
     println!(
         "Signature created successfully, size: {}",
@@ -66,6 +67,6 @@ fn main() {
 
 fn get_random_bytes(size: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; size];
-    rng().fill_bytes(&mut bytes);
+    rng().fill(&mut bytes);
     bytes
 }

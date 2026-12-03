@@ -22,24 +22,8 @@ These test vectors are being developed in conjunction with forks of [rust-bitcoi
    $ cargo test test_p2mr_single_leaf_script_tree -- --nocapture
    ```
 
-## Local Development
+## Where `bitcoin::p2mr` comes from
 
-
-All P2MR/PQC enabled bitcoin crates are temporarily available in a custom crate registry at:  `https://crates.denver.space`.
-These crates will be made available in `crates.io` in the near future.
-
-Subsequently, you will need to execute the following at the root of your rust workspace:
-
-```bash
-mkdir .cargo \
-    && echo '[registries.kellnr-denver-space]
-index = "sparse+https://crates.denver.space/api/v1/crates/"' > .cargo/config
-```
-
-Afterwards, for all P2MR/PQC enabled dependencies used in your project, include a "registry" similar to the following:
-
-```bash
-bitcoin = { version="0.32.6", registry = "kellnr-denver-space" }
-```
+The workshop still calls `bitcoin::p2mr`. That module still comes from the modified rust-bitcoin at https://github.com/cryptoquick/rust-bitcoin. The Operator is updating that fork. Stock crates.io bitcoin does not provide `p2mr`.
 
 

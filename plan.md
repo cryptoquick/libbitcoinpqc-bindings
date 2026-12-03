@@ -1,4 +1,4 @@
-# libbitcoinpqc-bindings — release 0.4.1 plan (revised)
+# libbitcoinpqc-bindings — release 0.5.0 plan (revised)
 
 Consolidated plan for the **wasm-tests** polish pass, plus **BIP-360 P2MR multi-language e2e** sourced from [bitcoin/bips#2202](https://github.com/bitcoin/bips/pull/2202) (notmike-5). Incorporates review of repo-root [`plan.md`](plan.md).
 
@@ -9,7 +9,7 @@ Consolidated plan for the **wasm-tests** polish pass, plus **BIP-360 P2MR multi-
 
 ## Context
 
-Ship **0.4.1** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://github.com/bitcoin/bips/pull/2202) and point here. Algorithm golden vectors already live in this repo. **P2MR construction code + vectors currently live only in that PR and will be removed soon** — they must be **copied into this repo first** (full preserve), then **extended** to drive real multi-language e2e against our FFI bindings.
+Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://github.com/bitcoin/bips/pull/2202) and point here. Algorithm golden vectors already live in this repo. **P2MR construction code + vectors currently live only in that PR and will be removed soon** — they must be **copied into this repo first** (full preserve), then **extended** to drive real multi-language e2e against our FFI bindings.
 
 ### Preserve, then extend (non-negotiable)
 
@@ -26,20 +26,20 @@ Ship **0.4.1** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 
 ---
 
-## Goals (0.4.1)
+## Goals (0.5.0)
 
 1. **Algorithm vectors home** — single tree under `tests/vectors/` for secp / ML-DSA-44 / SLH-DSA-SHA2 golden artifacts (all binding languages).
 2. **Binding test polish** — Python ML/SLH golden tamper; Node/WASM import rewires only.
 3. **`just ci`** already mirrors GHA on host (done on branch); keep after rehome.
 4. **P2MR multi-language e2e** — **copy** notmike-5’s PR work into the appropriate FFI binding folders, host construction JSON as **living test vectors**, then **extend** runners so they exercise our bindings (not a throwaway port).
-5. **Version 0.4.1** + publish to **canonical public names**:
+5. **Version 0.5.0** + publish to **canonical public names**:
    - npm: [`bitcoinpqc`](https://www.npmjs.com/package/bitcoinpqc) (unscoped — not `@jbride/*`)
    - PyPI: [`bitcoinpqc`](https://pypi.org/project/bitcoinpqc/)
    - crates.io: `bitcoinpqc` (Rust)
 
 ## Out of scope
 
-- libbitcoinpqc **upstream feature** work (submodule `053e954` is fine).
+- libbitcoinpqc **upstream feature** work (submodule `3edeca1ec87678ad3a34ac34906017c3e6d096dd` is fine).
 - Changing **algorithm** golden fixture crypto bytes (secp / ML-DSA / SLH-DSA JSON).
 - Making private `kellnr-denver-space` required for default CI (workshop may be preserved; not a hard CI dep).
 - Automating npm/PyPI/crates.io publish (manual checklist only).
@@ -55,15 +55,15 @@ Ship **0.4.1** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 | libsecp pin | Node/WASM/`build.rs` → v0.7.1 matching CMake |
 | Fuzz | Nightly smoke; tolerant invalid secp secrets |
 | Nix | Expanded `flake check` |
-| Submodule | `053e954` |
+| Submodule | `3edeca1ec87678ad3a34ac34906017c3e6d096dd` |
 
 **Hygiene before/with release commits:** decide fate of staged `fuzz/artifacts/keypair_generation/crash-…` (all-zero payload). Prefer **do not ship** crash binaries unless policy keeps artifacts; if kept, document as regression sample for zero-secret keygen.
 
 ---
 
-## Version: 0.4.1 + canonical package names
+## Version: 0.5.0 + canonical package names
 
-Bump manifests `0.4.0` → `0.4.1` and **align published names** with the public URLs (not `@jbride` scope):
+Shipping packages are **0.5.0** (manifests already say 0.5.0; do not bump them) and **align published names** with the public URLs (not `@jbride` scope):
 
 | Artifact | Manifest files | Publish as | Registry URL |
 |----------|----------------|------------|--------------|
@@ -72,7 +72,7 @@ Bump manifests `0.4.0` → `0.4.1` and **align published names** with the public
 | **JS (Node + browser)** | see “One npm package” below | **`bitcoinpqc`** (unscoped) | [npmjs.com/package/bitcoinpqc](https://www.npmjs.com/package/bitcoinpqc) |
 | Nix | `flake.nix` | n/a | — |
 
-**Registry state today (for awareness):** unscoped npm `bitcoinpqc` is at **0.1.0**; `@jbride/bitcoinpqc` / `@jbride/bitcoinpqc-wasm` are older scoped publishes; PyPI `bitcoinpqc` is at **0.1.0** (README’s 0.4.0 link is ahead of registry). Ship **0.4.1** as the new latest on the **unscoped / PyPI** names. Confirm npm publish rights on unscoped `bitcoinpqc` before release day.
+**Registry state today (for awareness):** unscoped npm `bitcoinpqc` is at **0.1.0**; `@jbride/bitcoinpqc` / `@jbride/bitcoinpqc-wasm` are older scoped publishes; PyPI `bitcoinpqc` is at **0.1.0** (README’s 0.4.0 link is ahead of registry). Ship **0.5.0** as the new latest on the **unscoped / PyPI** names. Confirm npm publish rights on unscoped `bitcoinpqc` before release day.
 
 ### Why Node and WASM were separate — and what we do instead
 
@@ -83,10 +83,10 @@ Bump manifests `0.4.0` → `0.4.1` and **align published names** with the public
 
 That split is build-tech, not product identity. Users should install **one** JS package: **`bitcoinpqc`**.
 
-**0.4.1 approach (recommended):** **single unscoped npm package `bitcoinpqc`** assembled from both trees:
+**0.5.0 approach (recommended):** **single unscoped npm package `bitcoinpqc`** assembled from both trees:
 
 ```
-bitcoinpqc@0.4.1
+bitcoinpqc@0.5.0
   .                 → native Node API (from nodejs/), default for Node
   ./wasm            → WASM/browser entry (from wasm/dist/), via package.json "exports"
   browser field     → prefer WASM entry when bundlers resolve for browser
@@ -180,16 +180,16 @@ Manual publish — **canonical public packages only**:
 
 | Order | Command | Artifact |
 |-------|---------|----------|
-| 1 | `cargo publish` | crates.io `bitcoinpqc` 0.4.1 |
-| 2 | `cd python && python -m build && twine upload dist/*` | **[PyPI `bitcoinpqc`](https://pypi.org/project/bitcoinpqc/) 0.4.1** |
-| 3 | Assemble dual-export package → `npm publish` from the Node publish root | **[npm `bitcoinpqc`](https://www.npmjs.com/package/bitcoinpqc) 0.4.1** (native + `./wasm`) |
+| 1 | `cargo publish` | crates.io `bitcoinpqc` 0.5.0 |
+| 2 | `cd python && python -m build && twine upload dist/*` | **[PyPI `bitcoinpqc`](https://pypi.org/project/bitcoinpqc/) 0.5.0** |
+| 3 | Assemble dual-export package → `npm publish` from the Node publish root | **[npm `bitcoinpqc`](https://www.npmjs.com/package/bitcoinpqc) 0.5.0** (native + `./wasm`) |
 
 Do **not** document or rely on `@jbride/bitcoinpqc` / `@jbride/bitcoinpqc-wasm` for this release.
 
 Docs after publish:
 
 - README: `npm install bitcoinpqc`, `pip install bitcoinpqc`, cargo crate `bitcoinpqc`.
-- Links: [npm bitcoinpqc](https://www.npmjs.com/package/bitcoinpqc), [PyPI bitcoinpqc](https://pypi.org/project/bitcoinpqc/) (version 0.4.1 pages after upload).
+- Links: [npm bitcoinpqc](https://www.npmjs.com/package/bitcoinpqc), [PyPI bitcoinpqc](https://pypi.org/project/bitcoinpqc/) (version 0.5.0 pages after upload).
 - README: `tests/vectors/` (algorithm) + `tests/vectors/p2mr/` (construction).
 - Fix repo URLs in package metadata if they still point at obsolete `bitcoin/libbitcoinpqc` paths.
 
@@ -197,7 +197,7 @@ Docs after publish:
 
 > Algorithm integration tests and golden vectors for BIP-360 tapscript signature algorithms (secp256k1 Schnorr, ML-DSA-44, SLH-DSA-SHA2-128s), plus P2MR construction e2e, live in [jbride/libbitcoinpqc-bindings `tests/vectors/`](https://github.com/jbride/libbitcoinpqc-bindings/tree/main/tests/vectors) (path after merge to main).
 
-Tag `v0.4.1` if that matches how 0.4.0 was released.
+Tag `v0.5.0` if that matches how 0.4.0 was released.
 
 ---
 
@@ -273,7 +273,7 @@ After snapshot + green CI: comment on #2202 that the work is preserved and exten
 3. **Part D.0–D.1** — **snapshot** BIPs ref-impl + living P2MR fixtures (**do early**; before PR deletion).
 4. **Part D.2–D.5** — place into FFI folders, rewire fixtures, extend for our bindings, green CI.
 5. **Part B** — Python algorithm golden tamper (can parallel D after A).
-6. **Part C** — version 0.4.1 + README + **PyPI/crates/npm publish** + BIPs paste.
+6. **Part C** — version 0.5.0 + README + **PyPI/crates/npm publish** + BIPs paste.
 
 If BIPs deletion is imminent, **reorder: D.0 snapshot immediately** (even before Part A), then rehome algorithm vectors.
 
@@ -312,7 +312,7 @@ just ci
 
 ---
 
-## Follow-ups (post-0.4.1)
+## Follow-ups
 
 - Deprecate `@jbride/bitcoinpqc` / `@jbride/bitcoinpqc-wasm` on npm if still visible (README → install `bitcoinpqc`).
 - Wire public `@jbride/bitcoinjs-lib` / rust-bitcoin P2MR crates into CI when hermetic on public registries.
@@ -323,7 +323,7 @@ just ci
 
 ## Approval
 
-- [ ] Approve → implement Parts A–D + 0.4.1 bump as above
+- [ ] Approve → implement Parts A–D; shipping packages stay 0.5.0 as above
 - [ ] Approve A–C only; defer Part D to 0.4.2
 - [ ] Revise further
 - [ ] Abandon
