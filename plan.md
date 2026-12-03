@@ -39,7 +39,7 @@ Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 
 ## Out of scope
 
-- libbitcoinpqc **upstream feature** work (submodule `3edeca1ec87678ad3a34ac34906017c3e6d096dd` is fine).
+- libbitcoinpqc **upstream feature** work (current bindings pin is submodule `813cdc1933e2adb7767bd5b6e610673bde4b5ec7`; the SLH-DSA reproduction pin stays `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6`).
 - Changing **algorithm** golden fixture crypto bytes (secp / ML-DSA / SLH-DSA JSON).
 - Making private `kellnr-denver-space` required for default CI (workshop may be preserved; not a hard CI dep).
 - Automating npm/PyPI/crates.io publish (manual checklist only).
@@ -55,7 +55,7 @@ Ship **0.5.0** so notmike-5 can remove ref-impl from [BIPs PR #2202](https://git
 | libsecp pin | Node/WASM/`build.rs` → v0.7.1 matching CMake |
 | Fuzz | Nightly smoke; tolerant invalid secp secrets |
 | Nix | Expanded `flake check` |
-| Submodule | `3edeca1ec87678ad3a34ac34906017c3e6d096dd` |
+| Submodule | `813cdc1933e2adb7767bd5b6e610673bde4b5ec7` |
 
 **Hygiene before/with release commits:** decide fate of staged `fuzz/artifacts/keypair_generation/crash-…` (all-zero payload). Prefer **do not ship** crash binaries unless policy keeps artifacts; if kept, document as regression sample for zero-secret keygen.
 

@@ -49,17 +49,17 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1795777271,
-        "narHash": "sha256-Id4JNqrIUpDcrymI++uPVh6TsRkYpbho7DGptBk6QuU=",
+        "lastModified": 1796240540,
+        "narHash": "sha256-BTaWr8k6yBnAExgZka5Nb0oyQXDG2Wpm2pYUCEDtd3A=",
         "owner": "cryptoquick",
         "repo": "libbitcoinpqc",
-        "rev": "3edeca1ec87678ad3a34ac34906017c3e6d096dd",
+        "rev": "813cdc1933e2adb7767bd5b6e610673bde4b5ec7",
         "type": "github"
       },
       "original": {
         "owner": "cryptoquick",
         "repo": "libbitcoinpqc",
-        "rev": "3edeca1ec87678ad3a34ac34906017c3e6d096dd",
+        "rev": "813cdc1933e2adb7767bd5b6e610673bde4b5ec7",
         "type": "github"
       }
     },
@@ -192,6 +192,7 @@
           "libbitcoinpqc",
           "nixpkgs"
         ],
+        "rust-overlay": "rust-overlay",
         "secp256k1-nodejs": "secp256k1-nodejs",
         "systems": [
           "libbitcoinpqc",
@@ -213,6 +214,27 @@
         "owner": "rust-lang",
         "ref": "nightly",
         "repo": "rust-analyzer",
+        "type": "github"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795860178,
+        "narHash": "sha256-ohgonNy3+RvquNpQVDOiI7lanO246mw1qZ/RaBIXUFE=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "f88aa8dea8f4136a0897fd7baddb3a07481f29f6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "f88aa8dea8f4136a0897fd7baddb3a07481f29f6",
         "type": "github"
       }
     },

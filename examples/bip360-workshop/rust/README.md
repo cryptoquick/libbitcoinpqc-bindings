@@ -24,6 +24,6 @@ These test vectors are being developed in conjunction with forks of [rust-bitcoi
 
 ## Where `bitcoin::p2mr` comes from
 
-The workshop still calls `bitcoin::p2mr`. That module still comes from the modified rust-bitcoin at https://github.com/cryptoquick/rust-bitcoin. The Operator is updating that fork. Stock crates.io bitcoin does not provide `p2mr`.
+P2MR construction waits on the separately maintained rust-bitcoin fork. The workshop sources still call `bitcoin::p2mr`. Stock crates.io bitcoin does not provide `p2mr` and is not used here as a stand-in.
 
 

@@ -3,12 +3,20 @@
 
   inputs = {
     # Published C library commit from the Operator.
-    libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/3edeca1ec87678ad3a34ac34906017c3e6d096dd";
+    libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/813cdc1933e2adb7767bd5b6e610673bde4b5ec7";
 
     # Nightly toolchain for cargo-fuzz (requires -Zsanitizer=address).
     fenix = {
       url = "github:nix-community/fenix";
       inputs.nixpkgs.follows = "libbitcoinpqc/nixpkgs";
+    };
+
+    # rustc 1.100.1 matching rust-toolchain.toml.
+    # Overlay rev is the oxalica commit that added manifests/stable/1.100.1.nix
+    # (https://github.com/oxalica/rust-overlay/commit/f88aa8dea8f4136a0897fd7baddb3a07481f29f6).
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay/f88aa8dea8f4136a0897fd7baddb3a07481f29f6";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # Node sync copies SECP256K1_SRC (nodejs/scripts/sync-c-sources.sh).
@@ -29,6 +37,7 @@
     self,
     libbitcoinpqc,
     fenix,
+    rust-overlay,
     secp256k1-nodejs,
     nixpkgs,
     flake-parts,
@@ -45,6 +54,21 @@
         ...
       }: let
         inherit (pkgs) lib;
+
+        pkgsRust = import nixpkgs {
+          inherit system;
+          overlays = [rust-overlay.overlays.default];
+        };
+        # rust-toolchain.toml is gitignored; pin 1.100.1 here so eval does not
+        # depend on that untracked file.
+        rustToolchain = pkgsRust.rust-bin.stable."1.100.1".default.override {
+          extensions = ["rust-src" "clippy" "rustfmt"];
+          targets = ["wasm32-unknown-unknown"];
+        };
+        rustPlatform = pkgsRust.makeRustPlatform {
+          cargo = rustToolchain;
+          rustc = rustToolchain;
+        };
 
         libbitcoinpqcDrv = libbitcoinpqc.packages.${system}.libbitcoinpqc;
         upstreamChecks = libbitcoinpqc.checks.${system};
@@ -134,7 +158,7 @@
           env = rustEnv;
         };
 
-        bitcoinpqc = pkgs.rustPlatform.buildRustPackage (rustCommon
+        bitcoinpqc = rustPlatform.buildRustPackage (rustCommon
           // {
             # libbitcoinpqc is not thread-safe under parallel integration tests.
             checkPhase = ''
@@ -153,7 +177,7 @@
 
         rust-fmt =
           pkgs.runCommand "bitcoinpqc-rust-fmt" {
-            nativeBuildInputs = [pkgs.cargo pkgs.rustfmt];
+            nativeBuildInputs = [rustToolchain];
             inherit src;
           } ''
             set -euo pipefail
@@ -163,10 +187,10 @@
             echo ok > $out/result
           '';
 
-        rust-clippy = pkgs.rustPlatform.buildRustPackage (rustCommon
+        rust-clippy = rustPlatform.buildRustPackage (rustCommon
           // {
             pname = "bitcoinpqc-clippy";
-            nativeBuildInputs = rustNativeBuildInputs ++ [pkgs.clippy];
+            nativeBuildInputs = rustNativeBuildInputs ++ [rustToolchain];
             doCheck = true;
             checkPhase = ''
               runHook preCheck
@@ -185,7 +209,7 @@
             cargoBuildFlags = ["-p" "libbitcoinpqc-fuzz"];
           };
 
-        fuzz-compile = pkgs.rustPlatform.buildRustPackage (fuzzBuildCommon
+        fuzz-compile = rustPlatform.buildRustPackage (fuzzBuildCommon
           // {
             doCheck = false;
             # Match CI `cd fuzz && cargo check` (no libFuzzer link on stable).
@@ -246,7 +270,7 @@
           });
 
         # Fast benchmark smoke: `sizes` group only (no CI=true; criterion needs sample_size >= 10).
-        bench-smoke = pkgs.rustPlatform.buildRustPackage (rustCommon
+        bench-smoke = rustPlatform.buildRustPackage (rustCommon
           // {
             pname = "bitcoinpqc-bench-smoke";
             doCheck = true;
@@ -342,7 +366,7 @@
           src = src;
           # Keep the full tree so `scripts/sync-c-sources.sh` can read ../libbitcoinpqc.
           npmRoot = "nodejs";
-          npmDepsHash = "sha256-buXteKv4Q71cahX3JXWRVRCy/0EbjDeJblJIBgrkIrE=";
+          npmDepsHash = "sha256-sU3Cg0+J+FlhPfkGS9dj1CsUv5B08BuzFLleH8EGqVg=";
           nodejs = pkgs.nodejs_22;
 
           nativeBuildInputs = with pkgs; [
@@ -392,7 +416,7 @@
           "CC_wasm32-unknown-unknown" = wasm32Clang;
         };
 
-        wasm-check = pkgs.rustPlatform.buildRustPackage (rustCommon
+        wasm-check = rustPlatform.buildRustPackage (rustCommon
           // {
             pname = "bitcoinpqc-wasm-check";
             env = rustEnv // wasmBuildEnv;
@@ -409,7 +433,7 @@
             '';
           });
 
-        wasm-pack-test = pkgs.rustPlatform.buildRustPackage (rustCommon
+        wasm-pack-test = rustPlatform.buildRustPackage (rustCommon
           // {
             pname = "bitcoinpqc-wasm-pack-test";
             env = rustEnv // wasmBuildEnv;
@@ -539,7 +563,7 @@
           } ''
             set -euo pipefail
             inputs_section=$(sed -n '1,/^  outputs =/p' "$src/flake.nix")
-            printf '%s\n' "$inputs_section" | grep -F -q 'libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/3edeca1ec87678ad3a34ac34906017c3e6d096dd";'
+            printf '%s\n' "$inputs_section" | grep -F -q 'libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/813cdc1933e2adb7767bd5b6e610673bde4b5ec7";'
             if grep -F -q "builtins.fetch""Tree" "$src/flake.nix"; then
               echo "libbitcoinpqc source must be the github rev, not fetchTree" >&2
               exit 1
@@ -595,10 +619,7 @@
         devShells.default = pkgs.mkShell {
           inputsFrom = [libbitcoinpqcDrv bitcoinpqc];
           packages = with pkgs; [
-            rustc
-            cargo
-            rustfmt
-            clippy
+            rustToolchain
             rust-analyzer
             nightlyToolchain
             cargo-fuzz
