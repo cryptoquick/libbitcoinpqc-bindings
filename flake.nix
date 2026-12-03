@@ -27,6 +27,14 @@
       flake = false;
     };
 
+    # wasm/vendor/secp256k1 is gitignored. cargo wasm checks copy this v0.7.1
+    # snapshot (build.rs SECP256K1_COMMIT). Not secp256k1-nodejs 48305687.
+    # GitHub fetch so CI does not need a laptop path.
+    secp256k1-wasm = {
+      url = "git+https://github.com/bitcoin-core/secp256k1?rev=1a53f4961f337b4d166c25fce72ef0dc88806618";
+      flake = false;
+    };
+
     # Share the upstream toolchain pins.
     nixpkgs.follows = "libbitcoinpqc/nixpkgs";
     flake-parts.follows = "libbitcoinpqc/flake-parts";
@@ -39,6 +47,7 @@
     fenix,
     rust-overlay,
     secp256k1-nodejs,
+    secp256k1-wasm,
     nixpkgs,
     flake-parts,
     systems,
@@ -93,12 +102,9 @@
         ];
 
         # wasm/vendor/secp256k1 is gitignored, so the flake git source omits it.
-        # This is that local v0.7.1 snapshot (not secp256k1-nodejs 48305687).
-        # fetchGit reads the existing clone; it does not clone from GitHub.
-        secp256k1WasmVendor = builtins.fetchGit {
-          url = "file:///home/hunter/Projects/surmount/libbitcoinpqc-bindings/wasm/vendor/secp256k1";
-          rev = "1a53f4961f337b4d166c25fce72ef0dc88806618";
-        };
+        # This is the v0.7.1 snapshot (not secp256k1-nodejs 48305687). GitHub
+        # fetch so CI does not need a laptop path.
+        secp256k1WasmVendor = secp256k1-wasm;
         # Place the snapshot where build.rs looks. No git, no network clone.
         installWasmSecp = ''
           rm -rf wasm/vendor/secp256k1

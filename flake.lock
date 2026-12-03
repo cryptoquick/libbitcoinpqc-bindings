@@ -194,6 +194,7 @@
         ],
         "rust-overlay": "rust-overlay",
         "secp256k1-nodejs": "secp256k1-nodejs",
+        "secp256k1-wasm": "secp256k1-wasm",
         "systems": [
           "libbitcoinpqc",
           "systems"
@@ -268,6 +269,23 @@
       },
       "original": {
         "rev": "48305687ffb17d1785f213113487ab2c8aeb37d8",
+        "type": "git",
+        "url": "https://github.com/bitcoin-core/secp256k1"
+      }
+    },
+    "secp256k1-wasm": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1769456498,
+        "narHash": "sha256-DnBgetf+98n7B1JGtyTdxyc+yQ51A3+ueTIPPSWCm4E=",
+        "ref": "HEAD",
+        "rev": "1a53f4961f337b4d166c25fce72ef0dc88806618",
+        "revCount": 2689,
+        "type": "git",
+        "url": "https://github.com/bitcoin-core/secp256k1"
+      },
+      "original": {
+        "rev": "1a53f4961f337b4d166c25fce72ef0dc88806618",
         "type": "git",
         "url": "https://github.com/bitcoin-core/secp256k1"
       }
