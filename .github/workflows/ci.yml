@@ -1,11 +1,5 @@
 name: Nix CI
 
-# Determinate Nix installs flakes as a stable feature. Do not set
-# experimental-features, and do not log in to FlakeHub.
-# https://docs.determinate.systems/guides/github-actions (accessed: 2026-11-26)
-# Action: DeterminateSystems/determinate-nix-action@v3.24.3
-# https://github.com/DeterminateSystems/determinate-nix-action/releases/tag/v3.24.3
-
 on:
   push:
     branches: [ main, 27-slh-dsa-sha-2-128s, wasm-tests ]
@@ -13,22 +7,12 @@ on:
     branches: [ main, 27-slh-dsa-sha-2-128s, wasm-tests ]
 
 jobs:
-  nix-flake-check:
-    name: nix flake check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  nix-flake-check-linux:
+    name: nix flake check (linux-x86_64)
+    runs-on: ubuntu-latest
     timeout-minutes: 120
-    # Hosted macOS is often cancelled before any step ("not acquired").
-    # continue-on-error covers a macos flake-check failure. A cancelled job is
-    # not a failure, so GitHub can still mark this matrix job cancelled.
-    # fail-fast: false keeps ubuntu running. nix-ci-required is the hard gate.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        # nix-systems/default lists aarch64-darwin and x86_64-darwin, so keep macOS.
-        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,36 +21,78 @@ jobs:
           # the old C library. Reproduction pin 053e954 is only the nested
           # repro flake, not this checkout.
           submodules: true
-
+      # Determinate Nix installs flakes as a stable feature. Do not set
+      # experimental-features, and do not log in to FlakeHub.
+      # [Determinate in GitHub Actions](https://docs.determinate.systems/guides/github-actions)
+      # (accessed: 2026-12-03). [Determinate Nix Action README](https://github.com/DeterminateSystems/determinate-nix-action)
+      # (accessed: 2026-12-03). Pin
+      # [v3.24.3](https://github.com/DeterminateSystems/determinate-nix-action/releases/tag/v3.24.3)
+      # (accessed: 2026-12-03). Determinate supports Linux, macOS, and WSL2.
+      # This job uses it on Linux only.
       - uses: DeterminateSystems/determinate-nix-action@v3.24.3
-
-      # Resolve path and rev inputs in the runner workspace. Do not commit the lock.
       - name: Flake lock
         run: nix flake lock
-
       - name: Flake check
         run: nix flake check -L
-      # No GitHub publish job. Do not call check-remote.
 
-  # Required merge gate. needs.result on the matrix is cancelled if macos is
-  # not acquired, even with continue-on-error, so read the ubuntu cell from
-  # this run. Ubuntu flake check is the only hard fail.
-  nix-ci-required:
-    name: nix flake check required
-    needs: nix-flake-check
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  nix-flake-check-macos:
+    name: nix flake check (macos-aarch64)
+    # [macos-latest is migrating to macOS 26](https://github.blog/changelog/2026-05-14-github-actions-upcoming-image-migrations/)
+    # (accessed: 2026-12-03). macos-latest was not acquired on this PR.
+    # Pin macos-15 for Sequoia aarch64. Stock Nix:
+    # [cachix/install-nix-action](https://github.com/cachix/install-nix-action)
+    # v32.1.0 (accessed: 2026-12-03). Built-in GITHUB_TOKEN for GitHub
+    # flake-input rate limits.
+    runs-on: macos-15
+    timeout-minutes: 120
     permissions:
-      actions: read
       contents: read
     steps:
-      - name: Require ubuntu flake check
+      - uses: actions/checkout@v5
+        with:
+          # Follows the superproject gitlink for libbitcoinpqc
+          # (813cdc1933e2adb7767bd5b6e610673bde4b5ec7). An old gitlink builds
+          # the old C library. Reproduction pin 053e954 is only the nested
+          # repro flake, not this checkout.
+          submodules: true
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Flake lock
+        run: nix flake lock
+      - name: Flake check
+        run: nix flake check -L
+
+  nix-flake-check-windows:
+    name: nix flake check (windows-x86_64)
+    # Native Nix on Windows is WSL2 or Docker. GitHub Actions `container:`
+    # is Linux-only. Hosted Windows runners have Docker Engine
+    # ([changelog](https://github.blog/changelog/2026-01-30-docker-and-docker-compose-version-upgrades-on-hosted-runners/),
+    # accessed: 2026-12-03). Official image tag nixos/nix:2.36.0 from
+    # [nixos/nix tags](https://hub.docker.com/r/nixos/nix/tags) (accessed: 2026-12-03).
+    # Pass GITHUB_TOKEN as Nix access-tokens. Do not use nixos/nix:latest.
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Follows the superproject gitlink for libbitcoinpqc
+          # (813cdc1933e2adb7767bd5b6e610673bde4b5ec7). An old gitlink builds
+          # the old C library. Reproduction pin 053e954 is only the nested
+          # repro flake, not this checkout.
+          submodules: true
+      - name: Flake lock and check in nixos/nix
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          NIX_CONFIG: |
+            extra-experimental-features = nix-command flakes
+            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
-            --jq '[.jobs[] | select(.name == "nix flake check (ubuntu-latest)")][0].conclusion')"
-          echo "ubuntu flake check conclusion=${conclusion}"
-          test "${conclusion}" = "success"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/src \
+            -w /src \
+            -e NIX_CONFIG \
+            "nixos/nix:2.36.0" \
+            sh -c 'git config --global --add safe.directory /src && nix flake lock && nix flake check -L'
