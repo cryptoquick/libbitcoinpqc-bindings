@@ -25,7 +25,7 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 
 [build-dependencies]
 bindgen = "0.73.2"
-cc = "1.12.0"
+cc = "1.13.0"
 cmake = "0.1.58"
 
 [dev-dependencies]
@@ -37,9 +37,11 @@ sha2 = "0.11.3"
 # BIP 340 sign-with-aux for p2mr_spending.json (all-zero aux).
 # bitcoinpqc::sign does not take aux. Verify still uses bitcoinpqc::verify.
 secp256k1 = "0.33.1"
-# 0.3.78 and newer require minicov =0.3.8. 0.3.77 is the newest
-# crates.io release whose minicov requirement is ^0.3.8, which includes 0.3.9.
-wasm-bindgen-test = "=0.3.77"
+# 0.3.80 is current crates.io. It exact-pins the wasm-bindgen 0.2.130
+# family. minicov =0.3.8 is only under
+# cfg(all(target_arch = "wasm32", wasm_bindgen_unstable_test_coverage)).
+# Default CI does not set that cfg.
+wasm-bindgen-test = "0.3.80"
 
 [features]
 default = []
