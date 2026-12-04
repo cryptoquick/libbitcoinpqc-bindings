@@ -286,6 +286,28 @@ fn link_native_libbitcoinpqc(prefix: &Path) {
     );
 }
 
+/// Native Windows MSVC. Default Visual Studio generator. Do not set gcc.
+fn build_windows_msvc_libbitcoinpqc() -> PathBuf {
+    cmake::Config::new("libbitcoinpqc").build()
+}
+
+/// VS multi-config may install under lib, lib/Debug, or lib/Release.
+/// rustc windows-msvc already links kernel32 (InitOnceExecuteOnce).
+fn link_windows_msvc_libbitcoinpqc(prefix: &Path) {
+    let lib_dir = prefix.join("lib");
+    println!("cargo:rustc-link-search=native={}", lib_dir.display());
+    println!(
+        "cargo:rustc-link-search=native={}",
+        lib_dir.join("Debug").display()
+    );
+    println!(
+        "cargo:rustc-link-search=native={}",
+        lib_dir.join("Release").display()
+    );
+    println!("cargo:rustc-link-lib=static=bitcoinpqc");
+    println!("cargo:rustc-link-lib=static=secp256k1");
+}
+
 fn main() {
     rerun_if_sources_changed();
     println!("cargo:rerun-if-env-changed=LIBBITCOINPQC_PREFIX");
@@ -305,6 +327,28 @@ fn main() {
 
     if target.starts_with("wasm32") {
         build_wasm_lib(&manifest_dir);
+    } else if target.ends_with("-windows-msvc") {
+        let dst = if let Some(prefix) = lib_prefix {
+            PathBuf::from(prefix)
+        } else {
+            build_windows_msvc_libbitcoinpqc()
+        };
+        link_windows_msvc_libbitcoinpqc(&dst);
+    } else if target.ends_with("-windows-gnu") {
+        // Local MinGW only. Native Windows CI is MSVC.
+        let dst = if let Some(prefix) = lib_prefix {
+            PathBuf::from(prefix)
+        } else {
+            cmake::Config::new("libbitcoinpqc")
+                .generator("Ninja")
+                .define("CMAKE_C_COMPILER", "gcc")
+                .build()
+        };
+        let lib_dir = dst.join("lib");
+        println!("cargo:rustc-link-search=native={}", lib_dir.display());
+        println!("cargo:rustc-link-lib=static=bitcoinpqc");
+        println!("cargo:rustc-link-lib=static=secp256k1");
+        println!("cargo:rustc-link-lib=pthread");
     } else if let Some(prefix) = lib_prefix {
         link_native_libbitcoinpqc(Path::new(&prefix));
     } else {

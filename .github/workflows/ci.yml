@@ -7,6 +7,7 @@ on:
     branches: [ main, 27-slh-dsa-sha-2-128s, wasm-tests ]
 
 jobs:
+  # Linux is Linux. macOS is Darwin. Windows is Windows.
   nix-flake-check-linux:
     name: nix flake check (linux-x86_64)
     runs-on: ubuntu-latest
@@ -64,17 +65,25 @@ jobs:
 
   windows-tests:
     name: Windows tests (windows-x86_64)
-    # Native Windows. Hosted image already has MSVC, CMake, LLVM, Python,
-    # Node, and rustup. Do not install Nix. rust-toolchain.toml is gitignored
-    # (commit cf6e1e4) so this job pins rustc 1.100.1 with rustup, matching
-    # flake.nix rust-bin.stable."1.100.1". Tests are just rust-test:
-    # cargo test --verbose -- --test-threads=1 and the serde feature rerun.
+    # Native Windows is MSVC. 848ffb3: Windows MSVC cargo test failed with
+    # C1083 Cannot open include file pthread.h in
+    # libbitcoinpqc/src/secp256k1_schnorr.c which uses pthread_once. Win32
+    # InitOnceExecuteOnce in secp256k1_schnorr.c is why MSVC compiles.
+    # [InitOnceExecuteOnce](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-initonceexecuteonce)
+    # (accessed: 2026-12-03). rust-toolchain.toml is gitignored (commit
+    # cf6e1e4) so this job pins rustc 1.100.1-x86_64-pc-windows-msvc with
+    # rustup --profile minimal, matching flake.nix rust-bin.stable."1.100.1".
+    # The hosted image has MSVC. Tests are cargo test --verbose
+    # -- --test-threads=1 and the serde feature rerun on the default MSVC
+    # target. C pin is currently 813cdc1933e2adb7767bd5b6e610673bde4b5ec7
+    # until the Operator commits the C change. Reproduction pin 053e954 is
+    # the nested flake only.
     runs-on: windows-latest
     timeout-minutes: 120
     permissions:
       contents: read
     env:
-      # bindgen needs libclang. Hosted Windows Server 2025 ships LLVM 20.1.8.
+      # bindgen needs libclang. Hosted Windows Server ships LLVM.
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v5
@@ -84,15 +93,13 @@ jobs:
           # the old C library. Reproduction pin 053e954 is only the nested
           # repro flake, not this checkout.
           submodules: true
-      - name: Pin Rust 1.100.1
-        shell: pwsh
+      - name: Pin Rust 1.100.1 MSVC
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+          rustup default 1.100.1-x86_64-pc-windows-msvc
           rustc --version
           cargo --version
       - name: Cargo test
-        shell: pwsh
         run: |
           cargo test --verbose -- --test-threads=1
           cargo test --features serde --verbose -- --test-threads=1
