@@ -4,9 +4,9 @@
 //! Parse uses `Deserializer::disable_recursion_limit` because the depth-128
 //! tree nests past serde_json's default 128.
 
-use bitcoinpqc::{Algorithm, PublicKey, Signature as PqcSignature, verify};
-use secp256k1::Keypair;
+use bitcoinpqc::{verify, Algorithm, PublicKey, Signature as PqcSignature};
 use secp256k1::schnorr::sign_with_aux_rand;
+use secp256k1::Keypair;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
