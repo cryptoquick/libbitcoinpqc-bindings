@@ -28,6 +28,11 @@
         "USE_ENDOMORPHISM=1"
       ],
       "conditions": [
+        ["OS=='win'", {
+          "defines": [
+            "SECP256K1_STATIC"
+          ]
+        }],
         ["target_arch=='x64' and OS!='win'", {
           "defines": [
             "HAVE___INT128=1",
@@ -104,6 +109,9 @@
       ],
       "conditions": [
         ["OS=='win'", {
+          "defines": [
+            "SECP256K1_STATIC"
+          ],
           "msvs_settings": {
             "VCCLCompilerTool": {
               "ExceptionHandling": 1

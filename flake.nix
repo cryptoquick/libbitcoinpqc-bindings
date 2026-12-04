@@ -3,7 +3,7 @@
 
   inputs = {
     # Published C library commit from the Operator.
-    libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/616eb293205cd7e3c401e1710114a10dbd9d00b0";
+    libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/b092a8cc9412f4c542d814f01ef7d637705e2aac";
 
     # Nightly toolchain for cargo-fuzz (requires -Zsanitizer=address).
     fenix = {
@@ -579,7 +579,7 @@
           } ''
             set -euo pipefail
             inputs_section=$(sed -n '1,/^  outputs =/p' "$src/flake.nix")
-            printf '%s\n' "$inputs_section" | grep -F -q 'libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/616eb293205cd7e3c401e1710114a10dbd9d00b0";'
+            printf '%s\n' "$inputs_section" | grep -F -q 'libbitcoinpqc.url = "github:cryptoquick/libbitcoinpqc/b092a8cc9412f4c542d814f01ef7d637705e2aac";'
             if grep -F -q "builtins.fetch""Tree" "$src/flake.nix"; then
               echo "libbitcoinpqc source must be the github rev, not fetchTree" >&2
               exit 1
