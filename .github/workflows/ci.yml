@@ -75,14 +75,18 @@ jobs:
     # 813cdc1933e2adb7767bd5b6e610673bde4b5ec7. Merged C InitOnce lives in
     # the C repo as cryptoquick/libbitcoinpqc
     # 616eb293205cd7e3c401e1710114a10dbd9d00b0. This job's checkout follows
-    # the superproject gitlink.
+    # the superproject gitlink. The Operator records the gitlink.
     # [InitOnceExecuteOnce](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-initonceexecuteonce)
     # (accessed: 2026-12-03). rust-toolchain.toml is gitignored (commit
     # cf6e1e4) so this job pins rustc 1.100.1-x86_64-pc-windows-msvc with
-    # rustup --profile minimal, matching flake.nix rust-bin.stable."1.100.1".
-    # The hosted image has MSVC. Tests are cargo test --verbose
-    # -- --test-threads=1 and the serde feature rerun on the default MSVC
-    # target. Reproduction pin 053e954 is the nested flake only.
+    # rustup, matching flake.nix rust-bin.stable."1.100.1". --profile minimal
+    # is not enough: install rustfmt and clippy, then add
+    # wasm32-unknown-unknown. The hosted image has MSVC. Suite: cargo fmt,
+    # clippy -D warnings, cargo test --verbose -- --test-threads=1 and the
+    # serde feature rerun, C library ctest with Visual Studio 18 2026, Python
+    # unittest, Node engines from nodejs/package.json, and cargo check
+    # --target wasm32-unknown-unknown. Linux flake check owns Emscripten and
+    # cargo-fuzz. Reproduction pin 053e954 is the nested flake only.
     runs-on: windows-latest
     timeout-minutes: 120
     permissions:
@@ -100,11 +104,64 @@ jobs:
           submodules: true
       - name: Pin Rust 1.100.1 MSVC
         run: |
-          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal -c rustfmt -c clippy
           rustup default 1.100.1-x86_64-pc-windows-msvc
+          rustup target add wasm32-unknown-unknown --toolchain 1.100.1-x86_64-pc-windows-msvc
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\LLVM\bin'
           rustc --version
           cargo --version
+      - name: Rust fmt
+        run: cargo fmt -- --check
+      - name: Rust clippy
+        run: cargo clippy -- -D warnings
       - name: Cargo test
         run: |
           cargo test --verbose -- --test-threads=1
           cargo test --features serde --verbose -- --test-threads=1
+      # Hosted Windows has cmake. Visual Studio 18 2026 is the image default
+      # generator (cl.exe). BUILD_TESTS defaults ON in
+      # libbitcoinpqc/CMakeLists.txt. Silent payments stay ON
+      # (SECP256K1_ENABLE_MODULE_SILENTPAYMENTS). Do not pass that OFF.
+      # CTest names: slh_dsa_sha2_api, slh_dsa_sha2_openssl,
+      # slh_dsa_sha2_acvp, ml_dsa_44_openssl, ml_dsa_44_acvp,
+      # secp256k1_schnorr_e2e, ml_dsa_44_e2e, rng_isolation.
+      # Build the test binaries first, then ctest. RUN_TESTS alone does not
+      # always build those executables on a Visual Studio generator.
+      - name: C library ctest
+        run: |
+          cmake -S libbitcoinpqc -B build-c -G "Visual Studio 18 2026" -A x64
+          cmake --build build-c --config Debug
+          ctest --test-dir build-c -C Debug --output-on-failure
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # just python runs make c-lib first. ctypes loads bitcoinpqc.dll from
+      # PATH on Windows. VS puts the shared library under build-c/bin/Debug.
+      - name: Python tests
+        working-directory: python
+        run: |
+          $root = "${{ github.workspace }}"
+          $env:PATH = "$root\build-c\bin\Debug;$root\build-c\bin;$root\build-c\lib\Debug;$root\build-c\lib;$env:PATH"
+          python -m unittest discover -s tests -v
+      - name: Set up Node 22.22.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      # nodejs/package.json engines: ^22.22.2 || ^24.15.0 || >=26.0.0.
+      # npm run build runs scripts/sync-c-sources.sh, so this step uses Git
+      # Bash as the npm script shell.
+      - name: Node tests
+        working-directory: nodejs
+        shell: bash
+        env:
+          npm_config_script_shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm test
+      - name: wasm32 check
+        env:
+          CC_wasm32-unknown-unknown: "C:\\Program Files\\LLVM\\bin\\clang.exe"
+        run: cargo check --target wasm32-unknown-unknown
+
