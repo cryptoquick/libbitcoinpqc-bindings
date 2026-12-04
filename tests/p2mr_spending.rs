@@ -4,9 +4,9 @@
 //! Parse uses `Deserializer::disable_recursion_limit` because the depth-128
 //! tree nests past serde_json's default 128.
 
-use bitcoinpqc::{verify, Algorithm, PublicKey, Signature as PqcSignature};
-use secp256k1::schnorr::sign_with_aux_rand;
+use bitcoinpqc::{Algorithm, PublicKey, Signature as PqcSignature, verify};
 use secp256k1::Keypair;
+use secp256k1::schnorr::sign_with_aux_rand;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -160,6 +160,7 @@ fn is_defined_hash_type(ht: u8) -> bool {
 struct TxIn {
     txid: [u8; 32],
     vout: u32,
+    #[allow(dead_code)]
     script_sig: Vec<u8>,
     sequence: u32,
     witness: Vec<Vec<u8>>,

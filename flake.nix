@@ -455,16 +455,16 @@
             env = rustEnv // wasmBuildEnv;
             hardeningDisable = ["zerocallusedregs"];
             # Nixpkgs rustc substitutes linker "lld" for bundled "rust-lld".
-            # wasm-pack runs `cargo install wasm-bindgen-cli --version 0.2.127`
-            # unless `wasm-bindgen --version` on PATH already equals that.
-            # pkgs.wasm-bindgen-cli is 0.2.130, which does not match.
+            # wasm-pack runs `cargo install` unless `wasm-bindgen --version`
+            # on PATH already equals the crate (0.2.130).
+            # pkgs.wasm-bindgen-cli is that version.
             nativeBuildInputs =
               rustNativeBuildInputs
               ++ [
                 pkgs.wasm-pack
                 pkgs.nodejs_22
                 pkgs.lld
-                pkgs.wasm-bindgen-cli_0_2_127
+                pkgs.wasm-bindgen-cli
               ];
             doCheck = true;
             preCheck = ''
