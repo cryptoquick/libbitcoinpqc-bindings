@@ -359,8 +359,18 @@
             set -euo pipefail
             work=$(mktemp -d)
             cp -r "$src/." "$work/"
+            chmod -R u+w "$work"
+            libdir="${libbitcoinpqcDrv}/lib"
+            export LD_LIBRARY_PATH="$libdir''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            # Darwin _find_library reads DYLD_LIBRARY_PATH; the sandbox may strip it.
+            export DYLD_LIBRARY_PATH="$libdir''${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+            # cwd is the first _find_library path. Copy the platform soname if present.
+            for name in libbitcoinpqc.dylib libbitcoinpqc.so; do
+              if [ -e "$libdir/$name" ]; then
+                cp "$libdir/$name" "$work/python/"
+              fi
+            done
             cd "$work/python"
-            export LD_LIBRARY_PATH="${libbitcoinpqcDrv}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             python3 -m unittest discover -s tests -v
             mkdir -p $out
             echo ok > $out/result

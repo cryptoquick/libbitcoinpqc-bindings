@@ -36,6 +36,17 @@ class TestBitcoinPQC(unittest.TestCase):
         print(f"python bitcoinpqc {bitcoinpqc.__version__}")
         self.assertEqual(bitcoinpqc.__version__, "0.5.0")
 
+    def test_loads_real_c_library(self):
+        """Fail if ctypes mock mode is active; goldens need the real C library."""
+        self.assertFalse(
+            bitcoinpqc.bitcoinpqc.MOCK_MODE,
+            "expected real libbitcoinpqc; mock mode is active",
+        )
+        self.assertFalse(
+            bitcoinpqc.bitcoinpqc._MOCK_MODE,
+            "expected real libbitcoinpqc; mock mode is active",
+        )
+
     def test_algorithm_enum_values(self):
         """Algorithm wire values match the C API."""
         self.assertEqual(Algorithm.SECP256K1_SCHNORR, 0)

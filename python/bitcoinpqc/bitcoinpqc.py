@@ -307,6 +307,9 @@ if _MOCK_MODE:
 
     _lib = MockLib()
 
+# Public alias so tests can assert the real C library loaded.
+MOCK_MODE = _MOCK_MODE
+
 
 # Define C structures and function prototypes
 
