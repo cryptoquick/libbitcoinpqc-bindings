@@ -67,17 +67,21 @@ jobs:
     name: Windows tests (windows-x86_64)
     # Native Windows is MSVC. 848ffb3: Windows MSVC cargo test failed with
     # C1083 Cannot open include file pthread.h in
-    # libbitcoinpqc/src/secp256k1_schnorr.c which uses pthread_once. Win32
-    # InitOnceExecuteOnce in secp256k1_schnorr.c is why MSVC compiles.
+    # libbitcoinpqc/src/secp256k1_schnorr.c because the live gitlink C still
+    # uses pthread_once. MSVC will compile after the Operator records gitlink
+    # 616eb29 (InitOnceExecuteOnce in cryptoquick/libbitcoinpqc
+    # 616eb293205cd7e3c401e1710114a10dbd9d00b0). This job's checkout follows
+    # the superproject gitlink currently
+    # 813cdc1933e2adb7767bd5b6e610673bde4b5ec7 until the Operator records
+    # 616eb29 on their TTY. Merged C InitOnce is cryptoquick/libbitcoinpqc
+    # 616eb293205cd7e3c401e1710114a10dbd9d00b0.
     # [InitOnceExecuteOnce](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-initonceexecuteonce)
     # (accessed: 2026-12-03). rust-toolchain.toml is gitignored (commit
     # cf6e1e4) so this job pins rustc 1.100.1-x86_64-pc-windows-msvc with
     # rustup --profile minimal, matching flake.nix rust-bin.stable."1.100.1".
     # The hosted image has MSVC. Tests are cargo test --verbose
     # -- --test-threads=1 and the serde feature rerun on the default MSVC
-    # target. C pin is currently 813cdc1933e2adb7767bd5b6e610673bde4b5ec7
-    # until the Operator commits the C change. Reproduction pin 053e954 is
-    # the nested flake only.
+    # target. Reproduction pin 053e954 is the nested flake only.
     runs-on: windows-latest
     timeout-minutes: 120
     permissions:
