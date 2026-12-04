@@ -12,10 +12,10 @@
     };
 
     # rustc 1.100.1 matching rust-toolchain.toml.
-    # Overlay rev is oxalica HEAD 2026-12-03; still ships
+    # Overlay rev is oxalica HEAD 2026-12-04; still ships
     # manifests/stable/1.100.1.nix.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay/65e6dc6424233dc80372f78d01e284978058c139";
+      url = "github:oxalica/rust-overlay/1928353e39033deab9c4e158c48ece41258878ce";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -372,7 +372,7 @@
           src = src;
           # Keep the full tree so `scripts/sync-c-sources.sh` can read ../libbitcoinpqc.
           npmRoot = "nodejs";
-          npmDepsHash = "sha256-sU3Cg0+J+FlhPfkGS9dj1CsUv5B08BuzFLleH8EGqVg=";
+          npmDepsHash = "sha256-BeZEC3TLcBweF+otE+JfVLkrUKtKS253eAAhacFoUGM=";
           nodejs = pkgs.nodejs_22;
 
           nativeBuildInputs = with pkgs; [
