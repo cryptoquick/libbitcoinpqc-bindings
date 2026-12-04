@@ -420,10 +420,11 @@ def default_fixtures_dir() -> str:
     return os.path.join(root, "tests", "vectors", "p2mr", "fixtures")
 
 
-def BIP360_tests() -> None:
-    """Run all BIP-360 Test Vectors."""
+def BIP360_tests() -> int:
+    """Run all BIP-360 Test Vectors. Returns the failure count across both files."""
     print("\nRunning BIP-0360 Pay-to-Merkle-Root (P2MR) Tests...")
 
+    failures = 0
     for name in ("p2mr_construction.json", "p2mr_pqc_construction.json"):
         path = os.path.join(default_fixtures_dir(), name)
         with open(path, "r", encoding="utf-8") as f:
@@ -432,8 +433,11 @@ def BIP360_tests() -> None:
         print(f"\n{name}")
         passed = sum(run_single_test(v, i + 1) for i, v in enumerate(test_vectors))
         print(f"\n{passed}/{len(test_vectors)} BIP-360 tests passed successfully.")
-
+        failures += len(test_vectors) - passed
+    return failures
 
 
 if __name__ == "__main__":
-    BIP360_tests()
+    import sys
+
+    sys.exit(1 if BIP360_tests() else 0)

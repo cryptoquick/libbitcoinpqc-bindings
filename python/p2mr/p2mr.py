@@ -442,8 +442,13 @@ if __name__ == "__main__":
     import sys
 
     failures = 0
-    for name in ("p2mr_construction.json", "p2mr_pqc_construction.json"):
-        path = os.path.join(default_fixtures_dir(), name)
-        print(f"\n--- {name} ---")
-        failures += BIP360_tests(path)
+    if len(sys.argv) > 1:
+        for path in sys.argv[1:]:
+            print(f"\n--- {path} ---")
+            failures += BIP360_tests(path)
+    else:
+        for name in ("p2mr_construction.json", "p2mr_pqc_construction.json"):
+            path = os.path.join(default_fixtures_dir(), name)
+            print(f"\n--- {name} ---")
+            failures += BIP360_tests(path)
     sys.exit(1 if failures else 0)

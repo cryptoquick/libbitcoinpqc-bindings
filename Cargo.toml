@@ -31,8 +31,12 @@ cmake = "0.1.58"
 [dev-dependencies]
 hex = "0.4.3"
 rand = "0.10.4"
-serde_json = "1.0.154"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["unbounded_depth"] }
 sha2 = "0.11.3"
+# BIP 340 sign-with-aux for p2mr_spending.json (all-zero aux).
+# bitcoinpqc::sign does not take aux. Verify still uses bitcoinpqc::verify.
+secp256k1 = "0.33.1"
 # 0.3.78 and newer require minicov =0.3.8. 0.3.77 is the newest
 # crates.io release whose minicov requirement is ^0.3.8, which includes 0.3.9.
 wasm-bindgen-test = "=0.3.77"
