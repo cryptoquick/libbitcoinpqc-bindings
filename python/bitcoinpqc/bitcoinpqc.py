@@ -78,6 +78,23 @@ def _find_library():
         return "bitcoinpqc"
 
 
+def _is_cmake_bitcoinpqc_dll(lib_path):
+    """True for cmake C bitcoinpqc.dll, not the Rust crate shared library."""
+    p = Path(str(lib_path))
+    if p.name.lower() != "bitcoinpqc.dll":
+        return False
+    parts_lower = [part.lower() for part in p.parts]
+    if "target" in parts_lower:
+        return False
+    # Typical CI: .../build-c/bin/Debug/bitcoinpqc.dll
+    if "build-c" in parts_lower:
+        return True
+    normalized = str(p).replace("/", "\\").lower()
+    if normalized.endswith("\\bin\\debug\\bitcoinpqc.dll"):
+        return True
+    return False
+
+
 # Define enums to match C API
 class Algorithm(enum.IntEnum):
     """Algorithm types from bitcoin_pqc_algorithm_t."""
@@ -122,7 +139,13 @@ try:
 
     if missing_functions:
         print(f"Library found but missing required functions: {', '.join(missing_functions)}")
-        print("This appears to be the Rust library without the C API exposed.")
+        print(f"Loaded path: {_lib_path}")
+        if _is_cmake_bitcoinpqc_dll(_lib_path):
+            print(
+                "This is the cmake C bitcoinpqc.dll, but bitcoin_pqc_* symbols are not exported."
+            )
+        else:
+            print("This appears to be the Rust library without the C API exposed.")
         print("Using mock implementation instead.")
         _MOCK_MODE = True
     else:

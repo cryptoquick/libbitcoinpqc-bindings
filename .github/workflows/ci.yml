@@ -130,6 +130,32 @@ jobs:
           cmake -S libbitcoinpqc -B build-c -G "Visual Studio 18 2026" -A x64
           cmake --build build-c --config Debug
           ctest --test-dir build-c -C Debug --output-on-failure
+      # ctypes loads bitcoinpqc.dll from PATH. MSVC must export bitcoin_pqc_*
+      # or Python falls back to mock and test_loads_real_c_library fails.
+      # dumpbin /EXPORTS before Python so a missing bitcoin_pqc_keygen fails
+      # this step, not only as a later mock-mode unittest miss.
+      - name: Dump C DLL exports
+        shell: pwsh
+        run: |
+          $dll = Join-Path "${{ github.workspace }}" "build-c\bin\Debug\bitcoinpqc.dll"
+          if (-not (Test-Path -LiteralPath $dll)) {
+            throw "Missing cmake C library $dll"
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $install) {
+            throw "vswhere did not find an MSVC install for dumpbin"
+          }
+          $vcvars = Join-Path $install "VC\Auxiliary\Build\vcvars64.bat"
+          $exports = cmd /c "call `"$vcvars`" >nul 2>&1 && dumpbin /EXPORTS `"$dll`""
+          Write-Host $exports
+          if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin /EXPORTS failed for $dll"
+          }
+          $exportText = @($exports) | Out-String
+          if ($exportText -notmatch "bitcoin_pqc_keygen") {
+            throw "dumpbin /EXPORTS of $dll did not list bitcoin_pqc_keygen"
+          }
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
