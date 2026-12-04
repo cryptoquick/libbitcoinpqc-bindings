@@ -37,6 +37,8 @@ jobs:
 
   nix-flake-check-macos:
     name: nix flake check (macos-aarch64)
+    # Optional Darwin. Queue time is not the job timeout. continue-on-error
+    # so a queued or cancelled macOS job does not fail the PR.
     # [macos-latest is migrating to macOS 26](https://github.blog/changelog/2026-05-14-github-actions-upcoming-image-migrations/)
     # (accessed: 2026-12-03). macos-latest was not acquired on this PR.
     # Pin macos-15 for Sequoia aarch64. Stock Nix:
@@ -44,7 +46,8 @@ jobs:
     # v32.1.0 (accessed: 2026-12-03). Built-in GITHUB_TOKEN for GitHub
     # flake-input rate limits.
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 180
+    continue-on-error: true
     permissions:
       contents: read
     steps:
@@ -68,13 +71,11 @@ jobs:
     # Native Windows is MSVC. 848ffb3: Windows MSVC cargo test failed with
     # C1083 Cannot open include file pthread.h in
     # libbitcoinpqc/src/secp256k1_schnorr.c because the live gitlink C still
-    # uses pthread_once. MSVC will compile after the Operator records gitlink
-    # 616eb29 (InitOnceExecuteOnce in cryptoquick/libbitcoinpqc
-    # 616eb293205cd7e3c401e1710114a10dbd9d00b0). This job's checkout follows
-    # the superproject gitlink currently
-    # 813cdc1933e2adb7767bd5b6e610673bde4b5ec7 until the Operator records
-    # 616eb29 on their TTY. Merged C InitOnce is cryptoquick/libbitcoinpqc
-    # 616eb293205cd7e3c401e1710114a10dbd9d00b0.
+    # uses pthread_once. Live gitlink is
+    # 813cdc1933e2adb7767bd5b6e610673bde4b5ec7. Merged C InitOnce lives in
+    # the C repo as cryptoquick/libbitcoinpqc
+    # 616eb293205cd7e3c401e1710114a10dbd9d00b0. This job's checkout follows
+    # the superproject gitlink.
     # [InitOnceExecuteOnce](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-initonceexecuteonce)
     # (accessed: 2026-12-03). rust-toolchain.toml is gitignored (commit
     # cf6e1e4) so this job pins rustc 1.100.1-x86_64-pc-windows-msvc with
