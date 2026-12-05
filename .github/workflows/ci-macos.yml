@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # Follows the superproject gitlink for libbitcoinpqc
-          # (ae40efb01313f12734faecd624daafcf5b6c9366). An old gitlink builds
+          # (b092a8cc9412f4c542d814f01ef7d637705e2aac). An old gitlink builds
           # the old C library. The Operator records the CMake commit SHA
           # (ARCHIVE_OUTPUT_NAME bitcoinpqc_import). Reproduction pin 053e954
           # is only the nested repro flake, not this checkout.

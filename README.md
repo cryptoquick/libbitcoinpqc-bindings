@@ -66,7 +66,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Dependencies
 
-The C library is a git submodule from [libbitcoinpqc](https://github.com/cryptoquick/libbitcoinpqc) at `libbitcoinpqc/`. `.gitmodules` tracks branch `main`. The bindings pin is gitlink `813cdc1933e2adb7767bd5b6e610673bde4b5ec7` (not `3edeca1`, and not `053e954`). Reproduction pin `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6` is only the nested `libbitcoinpqc/repro` flake.
+The C library is a git submodule from [libbitcoinpqc](https://github.com/cryptoquick/libbitcoinpqc) at `libbitcoinpqc/`. `.gitmodules` tracks branch `main`. The bindings pin is gitlink `b092a8cc9412f4c542d814f01ef7d637705e2aac` (ARCHIVE_OUTPUT_NAME bitcoinpqc_import, WINDOWS_EXPORT_ALL_SYMBOLS; not `813cdc1`, not `3edeca1`, and not `053e954`). Reproduction pin `053e954534b13c1dbdc8ef4f9ae4d93bb301bab6` is only the nested `libbitcoinpqc/repro` flake.
 
 To bump the pinned commit after upstream changes on `main`:
 
@@ -83,7 +83,7 @@ Build outputs belong in the **parent** `build/` directory (`make c-lib`, `make c
 
 - CMake 3.10 or higher
 - C99 compiler
-- Rust 1.100.1 from the Nix flake (`rust-bin.stable."1.100.1"`, oxalica rust-overlay `f88aa8dea8f4136a0897fd7baddb3a07481f29f6`). `rust-toolchain.toml` is gitignored on purpose (commit `cf6e1e4`) so CI does not pick up a local rustup pin.
+- Rust 1.100.1 from the Nix flake (`rust-bin.stable."1.100.1"`, oxalica rust-overlay `1928353e39033deab9c4e158c48ece41258878ce`). `rust-toolchain.toml` is gitignored on purpose (commit `cf6e1e4`) so CI does not pick up a local rustup pin.
 
 ### Building
 
@@ -102,7 +102,7 @@ cargo build --release
 make rust-lib
 ```
 
-Nix CI installs Determinate Nix, then runs `nix flake lock` and `nix flake check`. The checkout follows the superproject gitlink for `libbitcoinpqc` (`813cdc1933e2adb7767bd5b6e610673bde4b5ec7`). There is no GitHub publish job.
+Nix CI installs Determinate Nix, then runs `nix flake lock` and `nix flake check`. The checkout follows the superproject gitlink for `libbitcoinpqc` (`b092a8cc9412f4c542d814f01ef7d637705e2aac`). Native Windows is MSVC in `.github/workflows/ci.yml`, not Docker/MinGW. Optional Darwin lives in `.github/workflows/ci-macos.yml` and is not a required job in `ci.yml`. There is no GitHub publish job.
 
 ## Fuzz Testing
 

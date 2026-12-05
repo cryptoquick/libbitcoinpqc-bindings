@@ -49,17 +49,17 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1796240540,
-        "narHash": "sha256-BTaWr8k6yBnAExgZka5Nb0oyQXDG2Wpm2pYUCEDtd3A=",
+        "lastModified": 1796382141,
+        "narHash": "sha256-NtK9HAaVjJIz6+oNU+nRaJdRg6SWOB77se5Sc2xx/7w=",
         "owner": "cryptoquick",
         "repo": "libbitcoinpqc",
-        "rev": "813cdc1933e2adb7767bd5b6e610673bde4b5ec7",
+        "rev": "b092a8cc9412f4c542d814f01ef7d637705e2aac",
         "type": "github"
       },
       "original": {
         "owner": "cryptoquick",
         "repo": "libbitcoinpqc",
-        "rev": "813cdc1933e2adb7767bd5b6e610673bde4b5ec7",
+        "rev": "b092a8cc9412f4c542d814f01ef7d637705e2aac",
         "type": "github"
       }
     },
