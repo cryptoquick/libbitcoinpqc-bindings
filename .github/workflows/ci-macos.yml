@@ -1,0 +1,42 @@
+name: CI macOS
+
+on:
+  push:
+    branches: [ main, 27-slh-dsa-sha-2-128s, wasm-tests ]
+  pull_request:
+    branches: [ main, 27-slh-dsa-sha-2-128s, wasm-tests ]
+
+jobs:
+  nix-flake-check-macos:
+    name: nix flake check (macos-aarch64)
+    # Optional Darwin. Queue time is not the job timeout. continue-on-error
+    # so a queued or cancelled macOS job does not fail the PR.
+    # This workflow is separate so a cancelled macos-15 runner cannot fail
+    # required workflow CI.
+    # [macos-latest is migrating to macOS 26](https://github.blog/changelog/2026-05-14-github-actions-upcoming-image-migrations/)
+    # (accessed: 2026-12-03). macos-latest was not acquired on this PR.
+    # Pin macos-15 for Sequoia aarch64. Stock Nix:
+    # [cachix/install-nix-action](https://github.com/cachix/install-nix-action)
+    # v32.1.0 (accessed: 2026-12-03). Built-in GITHUB_TOKEN for GitHub
+    # flake-input rate limits.
+    runs-on: macos-15
+    timeout-minutes: 180
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Follows the superproject gitlink for libbitcoinpqc
+          # (ae40efb01313f12734faecd624daafcf5b6c9366). An old gitlink builds
+          # the old C library. The Operator records the CMake commit SHA
+          # (ARCHIVE_OUTPUT_NAME bitcoinpqc_import). Reproduction pin 053e954
+          # is only the nested repro flake, not this checkout.
+          submodules: true
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Flake lock
+        run: nix flake lock
+      - name: Flake check
+        run: nix flake check -L
