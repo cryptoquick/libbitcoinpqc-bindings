@@ -1,103 +1,80 @@
 # Post-Quantum Cryptography Benchmarks
 
-This directory contains benchmarks for the post-quantum cryptography algorithms implemented in the library, as well as benchmarks for secp256k1 for comparison.
+Benchmarks for every algorithm the library supports: secp256k1 Schnorr (BIP 340), ML-DSA-44 and SLH-DSA-SHA2-128s. Each one gets key generation, signing and verification.
+
+The benchmark target needs the `bench` feature. Without it, `cargo bench` skips it.
 
 ## Running All Benchmarks
 
-To run all benchmarks:
+```
+cargo bench --features bench
+```
 
-```
-cargo bench
-```
+A full run rewrites [REPORT.md](REPORT.md): timings, sizes, and the machine they came from.
 
 ## Running Algorithm-Specific Benchmarks
 
-You can run benchmarks for a specific algorithm by using the filter option with `cargo bench`:
+Pass a filter after `--`. Filtered runs print their results and leave REPORT.md alone.
+
+### secp256k1 (BIP 340 Schnorr)
+
+```
+cargo bench --features bench -- secp256k1
+```
 
 ### ML-DSA-44 (CRYSTALS-Dilithium)
 
 ```
-cargo bench -- ml_dsa_44
+cargo bench --features bench -- ml_dsa_44
 ```
 
-### SLH-DSA-128S (SPHINCS+)
+### SLH-DSA-SHA2-128s (SPHINCS+)
 
 ```
-cargo bench -- slh_dsa_128s
-```
-
-### secp256k1 (for comparison)
-
-```
-cargo bench -- secp256k1
+cargo bench --features bench -- slh_dsa_sha2_128s
 ```
 
 ## Running Operation-Specific Benchmarks
 
-You can also run benchmarks for specific operations:
-
-### Key Generation Benchmarks
-
 ```
-cargo bench -- keygen
-```
+# Key generation
+cargo bench --features bench -- keygen
 
-### Signing Benchmarks
+# Signing
+cargo bench --features bench -- signing
 
-```
-cargo bench -- signing
+# Verification
+cargo bench --features bench -- verification
 ```
 
-### Verification Benchmarks
+Key and signature sizes are checked against the library and printed on every run.
 
-```
-cargo bench -- verification
-```
+## How the numbers are kept accurate
 
-### Size Comparison Benchmarks
-
-```
-cargo bench -- sizes
-```
-
-## Comparing Algorithms
-
-To see how post-quantum algorithms compare to current standards:
-
-```
-# Compare key generation speed
-cargo bench -- keygen
-
-# Compare signing speed
-cargo bench -- signing
-
-# Compare verification speed
-cargo bench -- verification
-
-# Compare key and signature sizes
-cargo bench -- sizes
-```
+- Messages are 32-byte sighashes, the input tapscript signs.
+- Signing rotates through 1,024 distinct messages. ML-DSA signing is deterministic here, so one fixed message repeats one rejection-loop count on every call.
+- Key generation entropy is made before timing starts.
+- Verification rotates through distinct valid signatures.
+- The report shows the median, its 95% confidence interval, and the mean.
 
 ## CI / faster runs
 
-When `CI=true` is set (as in the GitHub Actions benchmark job), criterion
-`measurement_time` is shortened to 3 seconds per group for faster informational
-runs. Local development uses 10 seconds by default.
+With `CI=true` (as in `just ci-benchmark`), warm-up is 1 second and measurement 3 seconds per benchmark. Local runs use 3 and 10.
 
-SLH-DSA-SHA2-128S benchmark groups additionally use `sample_size(3)` under
-`CI=true` (10 locally) because signing and verification are much slower than
-ML-DSA-44 or secp256k1.
+SLH-DSA key generation and signing use 10 samples with flat sampling (10 is criterion's minimum) because each call takes tens to hundreds of milliseconds.
+
+Criterion options such as `--noplot` need `--bench sig_benchmarks`, because the library's own test harness rejects them:
 
 ```
-CI=true cargo bench --features bench -- --noplot
+CI=true cargo bench --features bench --bench sig_benchmarks -- --noplot
 ```
 
 ## Troubleshooting
 
-If you encounter any issues with a specific algorithm, try running only that algorithm's benchmarks:
+If you encounter any issues with a specific algorithm, run only that algorithm's benchmarks:
 
 ```
-cargo bench -- ml_dsa_44
+cargo bench --features bench -- ml_dsa_44
 ```
 
 This can help identify any issues with the algorithm implementation.
