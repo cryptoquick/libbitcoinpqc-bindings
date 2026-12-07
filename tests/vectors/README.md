@@ -67,6 +67,7 @@ tests/vectors/
   nodejs/       # generated from fixtures — do not edit by hand
   wasm/         # generated from fixtures — do not edit by hand
   p2mr/         # P2MR construction fixtures (hand-written JSON; not this script)
+  acvp/         # NIST ACVP subset for tests/acvp.rs (scripts/acvp-vectors.py; not this script)
 ```
 
 ## How to regenerate

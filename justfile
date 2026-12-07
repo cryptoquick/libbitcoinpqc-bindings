@@ -57,7 +57,7 @@ ci-benchmark: submodule-check rust-cache-scrub
     #!/usr/bin/env bash
     set -euo pipefail
     echo "=== rust benchmarks (informational) ==="
-    CI=true cargo bench --features bench -- --noplot
+    CI=true cargo bench --features bench --bench sig_benchmarks -- --noplot
 
 # ── Preconditions ────────────────────────────────────────────────────────────
 
