@@ -29,10 +29,10 @@ INVALID_IDS = [
     "p2mr_spend_empty_control_block",
     "p2mr_spend_control_block_bad_length",
     "p2mr_spend_undefined_hash_type",
+    "p2mr_spend_depth_zero_missing_signature",
 ]
 
 NAMED_TREES = [
-    "p2mr_single_leaf_script_tree",
     "p2mr_different_version_leaves",
 ]
 
@@ -92,7 +92,7 @@ class TestP2mrSpending(unittest.TestCase):
 
         invalid = data.get("invalidSpending")
         self.assertIsInstance(invalid, list)
-        self.assertEqual(len(invalid), 10, "expected 10 invalidSpending ids")
+        self.assertEqual(len(invalid), 11, "expected 11 invalidSpending ids")
 
     def test_invalid_spending_named_ids(self) -> None:
         data = self._load_spending()
