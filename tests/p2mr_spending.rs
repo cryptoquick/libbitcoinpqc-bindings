@@ -496,6 +496,10 @@ fn execute_leaf(
             return Err("invalid signature");
         }
         let (sig64, ht) = parse_schnorr_sig(&stack[0])?;
+        // BIP 341: SIGHASH_SINGLE without an output at the same index is invalid.
+        if (ht & 3) == SIGHASH_SINGLE && input_index >= tx.outputs.len() {
+            return Err("invalid hash type");
+        }
         let (_msg, sighash) = tap_sighash(tx, utxos, input_index, ht, annex, tapleaf, hashes);
         return verify_bip340(&script[1..33], &sighash, sig64);
     }
@@ -503,6 +507,76 @@ fn execute_leaf(
         "unhandled leaf script {}; extend the executor",
         hex::encode(script)
     );
+}
+
+/// BIP 341: SIGHASH_SINGLE (with or without ANYONECANPAY) is invalid when the
+/// spent input has no output at the same index. Each signed SIGHASH_SINGLE input
+/// of the fixture is re-signed over the message that carries 32 zero bytes in
+/// place of sha_single_output, so the signature itself verifies; with the
+/// outputs from its index onwards removed, the spend must still be rejected.
+#[test]
+fn p2mr_spending_single_without_matching_output_rejected() {
+    let data = load_spending();
+    let groups = data["scriptPathSpending"]
+        .as_array()
+        .expect("scriptPathSpending");
+    let mut seen = Vec::new();
+    for group in groups {
+        let tx_hex = group["auxiliary"]["fullySignedTx"]
+            .as_str()
+            .expect("fullySignedTx");
+        let utxos: Vec<Utxo> = group["given"]["utxosSpent"]
+            .as_array()
+            .expect("utxosSpent")
+            .iter()
+            .map(utxo_from_json)
+            .collect();
+        for spend in group["inputSpending"].as_array().expect("inputSpending") {
+            let given = &spend["given"];
+            let Some(ht) = given["hashType"].as_u64() else {
+                continue;
+            };
+            let ht = ht as u8;
+            if (ht & 3) != SIGHASH_SINGLE || given["privkey"].is_null() {
+                continue;
+            }
+            let comment = spend["comment"].as_str().unwrap_or("?");
+            let idx = given["txinIndex"].as_u64().expect("txinIndex") as usize;
+            let mut tx = parse_tx(&h2b(tx_hex));
+            assert_eq!(validate_spend(&tx, &utxos, idx), Ok(()), "{comment}");
+            assert_eq!(
+                tx.inputs[idx].witness.len(),
+                3,
+                "{comment}: expected [sig, script, control]"
+            );
+            tx.outputs.truncate(idx);
+            let script = tx.inputs[idx].witness[1].clone();
+            let tapleaf = tapleaf_hash(&script, tx.inputs[idx].witness[2][0] & 0xfe);
+            let hashes = shared_hashes(&tx, &utxos);
+            let (_msg, sighash) = tap_sighash(&tx, &utxos, idx, ht, None, &tapleaf, &hashes);
+            let privkey = h2b(given["privkey"].as_str().unwrap());
+            let mut sig = sign_bip340_zero_aux(&privkey, &sighash).to_vec();
+            assert_eq!(
+                verify_bip340(&script[1..33], &sighash, &sig),
+                Ok(()),
+                "{comment}"
+            );
+            sig.push(ht);
+            tx.inputs[idx].witness[0] = sig;
+            assert_eq!(
+                validate_spend(&tx, &utxos, idx),
+                Err("invalid hash type"),
+                "{comment}: SIGHASH_SINGLE without a matching output must be rejected"
+            );
+            seen.push(ht);
+        }
+    }
+    for ht in [SIGHASH_SINGLE, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY] {
+        assert!(
+            seen.contains(&ht),
+            "no signed input with hash type {ht:#04x} found"
+        );
+    }
 }
 
 /// Script-path validator for one spent input. Error strings are contracts.
