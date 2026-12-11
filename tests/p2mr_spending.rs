@@ -455,7 +455,8 @@ fn parse_schnorr_sig(sig: &[u8]) -> Result<(&[u8], u8), &'static str> {
         64 => Ok((sig, SIGHASH_DEFAULT)),
         65 => {
             let ht = sig[64];
-            if !is_defined_hash_type(ht) {
+            // BIP 341: a 65-byte signature must not use hash type 0x00.
+            if ht == SIGHASH_DEFAULT || !is_defined_hash_type(ht) {
                 return Err("invalid hash type");
             }
             Ok((&sig[..64], ht))
@@ -894,4 +895,44 @@ fn p2mr_spending_group0_txin_3_and_4_match_construction() {
         txin4["intermediary"]["merkleRoot"].as_str(),
         different["intermediary"]["merkleRoot"].as_str()
     );
+}
+
+/// BIP 341: a 65-byte signature must not carry hash type 0x00
+/// (SIGHASH_DEFAULT is only expressed by a 64-byte signature).
+#[test]
+fn p2mr_spending_explicit_default_hash_type_rejected() {
+    let data = load_spending();
+    let groups = data["scriptPathSpending"]
+        .as_array()
+        .expect("scriptPathSpending");
+    let mut checked = 0;
+    for group in groups {
+        let tx_hex = group["auxiliary"]["fullySignedTx"]
+            .as_str()
+            .expect("fullySignedTx");
+        let utxos: Vec<Utxo> = group["given"]["utxosSpent"]
+            .as_array()
+            .expect("utxosSpent")
+            .iter()
+            .map(utxo_from_json)
+            .collect();
+        for spend in group["inputSpending"].as_array().expect("inputSpending") {
+            if spend["given"]["hashType"].as_u64() != Some(0) {
+                continue;
+            }
+            let comment = spend["comment"].as_str().unwrap_or("?");
+            let idx = spend["given"]["txinIndex"].as_u64().expect("txinIndex") as usize;
+            let mut tx = parse_tx(&h2b(tx_hex));
+            assert_eq!(validate_spend(&tx, &utxos, idx), Ok(()), "{comment}");
+            assert_eq!(tx.inputs[idx].witness[0].len(), 64, "{comment}");
+            tx.inputs[idx].witness[0].push(0x00);
+            assert_eq!(
+                validate_spend(&tx, &utxos, idx),
+                Err("invalid hash type"),
+                "{comment}: 65-byte signature with hash type 0x00 must be rejected"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no signed SIGHASH_DEFAULT inputs found");
 }
