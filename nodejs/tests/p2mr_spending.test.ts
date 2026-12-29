@@ -17,10 +17,10 @@ const INVALID_IDS = [
   "p2mr_spend_empty_control_block",
   "p2mr_spend_control_block_bad_length",
   "p2mr_spend_undefined_hash_type",
+  "p2mr_spend_depth_zero_missing_signature",
 ];
 
 const NAMED_TREES = [
-  "p2mr_single_leaf_script_tree",
   "p2mr_different_version_leaves",
 ];
 
@@ -61,7 +61,7 @@ describe("P2MR spending vectors", () => {
 
     const invalid = data.invalidSpending;
     expect(Array.isArray(invalid)).toBe(true);
-    expect(invalid.length).toBe(10);
+    expect(invalid.length).toBe(11);
   });
 
   test("invalidSpending named ids", () => {

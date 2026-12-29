@@ -492,6 +492,9 @@ fn execute_leaf(
         return Err("invalid signature");
     }
     if script.len() == 34 && script[0] == 0x20 && script[33] == 0xac {
+        if stack.is_empty() {
+            return Err("missing signature");
+        }
         if stack.len() != 1 {
             return Err("invalid signature");
         }
@@ -546,9 +549,6 @@ fn validate_spend(tx: &Tx, utxos: &[Utxo], input_index: usize) -> Result<(), &'s
     if leaf_ver != TAPLEAF_TAPSCRIPT {
         return Ok(());
     }
-    if stack.is_empty() && depth == 0 {
-        return Ok(());
-    }
     let tapleaf = tapleaf_hash(&script, leaf_ver);
     let hashes = shared_hashes(tx, utxos);
     execute_leaf(
@@ -588,7 +588,7 @@ const VALID_COMMENT_PREFIXES: &[&str] = &[
     "two-leaf tree, depth-1 leaf, SIGHASH_DEFAULT",
     "three-leaf tree, depth-2 leaf, SIGHASH_ALL",
     "annex present: last witness element, covered by the signature",
-    "p2mr_single_leaf_script_tree: depth-0, script execution is skipped, no signature; anyone who knows the leaf script can spend (v0.12.0 rule)",
+    "depth-0 CHECKSIG leaf: Script executes and verifies a SIGHASH_DEFAULT signature",
     "p2mr_different_version_leaves through the 0xfa leaf: unknown leaf versions are unencumbered",
     "depth-128 leaf: the control block is exactly the maximum 1 + 32*128 bytes",
     "two-leaf tree, depth-1 leaf, SIGHASH_SINGLE",
@@ -631,6 +631,10 @@ const INVALID_CONTRACTS: &[(&str, &str)] = &[
         "invalid control block size",
     ),
     ("p2mr_spend_undefined_hash_type", "invalid hash type"),
+    (
+        "p2mr_spend_depth_zero_missing_signature",
+        "missing signature",
+    ),
 ];
 
 #[test]
@@ -812,9 +816,14 @@ fn p2mr_spending_invalid_ids_rejected() {
     let invalids = data["invalidSpending"].as_array().expect("invalidSpending");
     assert_eq!(
         invalids.len(),
-        10,
-        "expected 10 invalidSpending objects, got {}",
+        11,
+        "expected 11 invalidSpending objects, got {}",
         invalids.len()
+    );
+    assert_eq!(
+        INVALID_CONTRACTS.len(),
+        invalids.len(),
+        "every invalidSpending id needs a contract"
     );
     let mut failures = Vec::new();
     for (id, err) in INVALID_CONTRACTS {
@@ -846,7 +855,7 @@ fn p2mr_spending_invalid_ids_rejected() {
 }
 
 #[test]
-fn p2mr_spending_group0_txin_3_and_4_match_construction() {
+fn p2mr_spending_group0_txin_3_and_4() {
     let spending = load_spending();
     let construction_path = fixtures_dir().join("p2mr_construction.json");
     let construction_raw = std::fs::read_to_string(&construction_path)
@@ -854,14 +863,10 @@ fn p2mr_spending_group0_txin_3_and_4_match_construction() {
     let construction: Value =
         serde_json::from_str(&construction_raw).expect("p2mr_construction.json");
     let vectors = construction["test_vectors"].as_array().unwrap();
-    let find_c = |id: &str| {
-        vectors
-            .iter()
-            .find(|v| v["id"].as_str() == Some(id))
-            .unwrap_or_else(|| panic!("construction missing {id}"))
-    };
-    let single = find_c("p2mr_single_leaf_script_tree");
-    let different = find_c("p2mr_different_version_leaves");
+    let different = vectors
+        .iter()
+        .find(|v| v["id"].as_str() == Some("p2mr_different_version_leaves"))
+        .expect("construction missing p2mr_different_version_leaves");
     let group0 = &spending["scriptPathSpending"][0];
     let spends = group0["inputSpending"].as_array().unwrap();
     let txin3 = spends
@@ -872,16 +877,22 @@ fn p2mr_spending_group0_txin_3_and_4_match_construction() {
         .iter()
         .find(|s| s["given"]["txinIndex"] == 4)
         .expect("group 0 txinIndex 4");
-    assert!(
-        trees_same_scripts(
-            &txin3["given"]["scriptTree"],
-            &single["given"]["scriptTree"]
-        ),
-        "txinIndex 3 tree is not p2mr_single_leaf_script_tree"
+    // BIP 360 0.13.0: txinIndex 3 is a signed depth-zero CHECKSIG leaf (no longer
+    // p2mr_single_leaf_script_tree from the construction file).
+    let tree3 = &txin3["given"]["scriptTree"];
+    assert!(tree3.is_object(), "txinIndex 3 tree is not a single leaf");
+    assert_eq!(
+        txin3["intermediary"]["controlBlock"].as_str().map(str::len),
+        Some(2),
+        "txinIndex 3 control block is not the control byte alone (depth 0)"
     );
     assert_eq!(
-        txin3["intermediary"]["merkleRoot"].as_str(),
-        single["intermediary"]["merkleRoot"].as_str()
+        txin3["given"]["hashType"], 0,
+        "txinIndex 3 is not SIGHASH_DEFAULT"
+    );
+    assert!(
+        !txin3["given"]["privkey"].is_null(),
+        "txinIndex 3 is not signed"
     );
     assert!(
         trees_same_scripts(
