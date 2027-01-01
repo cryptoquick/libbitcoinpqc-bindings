@@ -7,7 +7,7 @@ if (pkg.name !== "bitcoinpqc") {
   console.error(`wasm package name ${pkg.name}`);
   process.exit(1);
 }
-if (pkg.version !== "0.5.0") {
+if (pkg.version !== "0.6.0") {
   console.error(`wasm package version ${pkg.version}`);
   process.exit(1);
 }

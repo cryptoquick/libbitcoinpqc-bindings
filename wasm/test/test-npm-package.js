@@ -5,11 +5,12 @@
  * 
  * Usage: node test-npm-package.js
  * 
- * This script tests the high-level TypeScript wrapper API (index.js) from the
+ * This script tests the high-level TypeScript wrapper API (index.mjs) from the
  * command line, which provides a cleaner interface than the low-level API.
  */
 
 const path = require('path');
+const { pathToFileURL } = require('url');
 require('./package-version.js');
 const {
     ML_DSA_44_EXPECTED_PK,
@@ -30,23 +31,18 @@ const {
     SLH_DSA_SHA2_TEST_MESSAGE,
 } = require('../../tests/vectors/wasm/slh_dsa_sha2_golden_vectors');
 
-// Load the high-level WASM module
+// Load the high-level WASM module via real ESM import of index.mjs.
 let bitcoinpqc;
 let Algorithm;
 
-try {
-    const module = require('./../dist/index.js');
+async function loadWrapper() {
+    const wrapperPath = path.join(__dirname, '../dist/index.mjs');
+    const module = await import(pathToFileURL(wrapperPath).href);
     bitcoinpqc = module.bitcoinpqc || module.default;
     Algorithm = module.Algorithm;
-
     if (!bitcoinpqc || !Algorithm) {
-        throw new Error('Failed to import bitcoinpqc or Algorithm from index.js');
+        throw new Error('Failed to import bitcoinpqc or Algorithm from index.mjs');
     }
-} catch (error) {
-    console.error('Failed to load WASM module:', error);
-    console.error('Make sure you have built the WASM module and TypeScript files first:');
-    console.error('  cd wasm && npm run build');
-    process.exit(1);
 }
 
 // PQC E2E messages (aligned with Node.js / Python bindings)
@@ -370,10 +366,11 @@ async function runTests() {
     console.log('Bitcoin PQC Library Example (Node.js - High-Level API)');
     console.log('======================================================\n');
     console.log('This example tests the signature algorithms defined for P2MR (BIP 360).');
-    console.log('Using the high-level TypeScript wrapper API (index.js).\n');
+    console.log('Using the high-level TypeScript wrapper API (index.mjs).\n');
 
     // Initialize the module
     try {
+        await loadWrapper();
         console.log('Initializing WASM module...');
         await bitcoinpqc.init({
             onRuntimeInitialized: () => {

@@ -501,6 +501,65 @@ async function testAlgorithm(algorithm, name) {
     }
 }
 
+async function testSchnorrExact32Message() {
+    console.log('\nTesting SECP256K1_SCHNORR exact 32-byte C ABI:');
+    console.log('------------------------------------------------');
+
+    try {
+        const keypair = generateKeypair(0, SECP256K1_BIP340_ROW0_SECRET);
+        const message = Buffer.from(SECP256K1_BIP340_ROW0_MESSAGE);
+        const signatureData = signMessage(0, keypair.secretKey, message);
+        const dummySig = Buffer.alloc(64);
+
+        const rejectCases = [
+            ['0-byte', Buffer.alloc(0)],
+            ['31-byte', Buffer.from(message.subarray(0, 31))],
+            ['33-byte', Buffer.concat([message, Buffer.from([0x00])])],
+            ['64-byte', Buffer.concat([message, Buffer.alloc(32, 0x01)])],
+        ];
+
+        for (const [name, msg] of rejectCases) {
+            let signed = false;
+            try {
+                signMessage(0, keypair.secretKey, msg);
+                signed = true;
+            } catch (err) {
+                const text = err && err.message ? String(err.message) : String(err);
+                if (!text.includes('Signing failed')) {
+                    throw err;
+                }
+            }
+            if (signed) {
+                throw new Error(`C sign accepted ${name} message`);
+            }
+
+            const verified = verifySignature(0, keypair.publicKey, msg, signatureData.signature);
+            if (verified) {
+                throw new Error(`C verify accepted ${name} prefix (must fail closed)`);
+            }
+            console.log(`ok C ABI rejects ${name}`);
+        }
+
+        const dummyVerified = verifySignature(0, keypair.publicKey, message, dummySig);
+        if (dummyVerified) {
+            throw new Error('C verify accepted dummy signature');
+        }
+
+        const ok = verifySignature(0, keypair.publicKey, message, signatureData.signature);
+        if (!ok) {
+            throw new Error('C verify rejected exact 32-byte message');
+        }
+
+        Module.ccall('bitcoin_pqc_keypair_free', null, ['number'], [keypair.keypairPtr]);
+        Module.ccall('bitcoin_pqc_signature_free', null, ['number'], [signatureData.signaturePtr]);
+        console.log('✓ Exact 32-byte C ABI passed!\n');
+        return true;
+    } catch (error) {
+        console.error(`❌ Exact 32-byte C ABI failed: ${error.message}`);
+        return false;
+    }
+}
+
 async function runTests() {
     console.log('Bitcoin PQC Library Example (Node.js)');
     console.log('=====================================\n');
@@ -519,6 +578,7 @@ async function runTests() {
     const secpGoldenPassed = await testSecpBip340Row0GoldenVector();
     const mlGoldenPassed = await testMlDsa44GoldenVectors();
     const slhGoldenPassed = await testSlhDsaSha2GoldenVectors();
+    const schnorrLenPassed = await testSchnorrExact32Message();
 
     // Summary
     console.log('\n=====================================');
@@ -530,13 +590,15 @@ async function runTests() {
     console.log(`  SECP256K1_SCHNORR BIP-340 row 0: ${secpGoldenPassed ? '✓ PASSED' : '✗ FAILED'}`);
     console.log(`  ML-DSA-44 golden: ${mlGoldenPassed ? '✓ PASSED' : '✗ FAILED'}`);
     console.log(`  SLH-DSA-SHA2-128s golden: ${slhGoldenPassed ? '✓ PASSED' : '✗ FAILED'}`);
+    console.log(`  SECP256K1_SCHNORR exact-32 C ABI: ${schnorrLenPassed ? '✓ PASSED' : '✗ FAILED'}`);
     console.log('=====================================\n');
 
     const exitCode =
         e2ePassed === e2eTotal &&
         secpGoldenPassed &&
         mlGoldenPassed &&
-        slhGoldenPassed
+        slhGoldenPassed &&
+        schnorrLenPassed
             ? 0
             : 1;
     process.exit(exitCode);

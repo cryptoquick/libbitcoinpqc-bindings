@@ -6,12 +6,15 @@ edition = "2024"
 [dependencies]
 # crates.io secp256k1 0.33.1 is the current non-yanked max stable (checked 2026-11-27).
 secp256k1 = "0.33"
-# In-tree bindings are 0.5.0.
-bitcoinpqc = { path = "../../..", version = "0.5.0", features = ["serde"] }
+# In-tree bindings are 0.6.0.
+bitcoinpqc = { path = "../../..", version = "0.6.0", features = ["serde"] }
+# crates.io crate name is bitcoin-p2mr-pqc; [lib] name stays bitcoin so use bitcoin:: works.
+# Stock crates.io bitcoin has no p2mr. Do not restore Kellnr.
+bitcoin = { package = "bitcoin-p2mr-pqc", version = "0.33.0-beta-p2mr-pqc.2", features = ["serde"] }
 
 env_logger = "0.11.12"
 log = "0.4.35"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 once_cell = "1.21.4"
 hex = "0.4.3"

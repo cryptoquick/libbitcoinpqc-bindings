@@ -154,7 +154,7 @@
         rustCommon = {
           inherit src;
           pname = "bitcoinpqc";
-          version = "0.5.0";
+          version = "0.6.0";
           cargoLock = {
             lockFile = ./Cargo.lock;
             outputHashes = {};
@@ -378,7 +378,7 @@
 
         nodejs-test = pkgs.buildNpmPackage {
           pname = "bitcoinpqc-nodejs-test";
-          version = "0.5.0";
+          version = "0.6.0";
           src = src;
           # Keep the full tree so `scripts/sync-c-sources.sh` can read ../libbitcoinpqc.
           npmRoot = "nodejs";

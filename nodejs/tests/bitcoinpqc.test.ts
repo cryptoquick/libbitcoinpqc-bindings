@@ -1,6 +1,12 @@
+import { inspect } from "util";
 import {
   Algorithm,
+  ErrorCode,
+  KeyPair,
   PqcError,
+  PublicKey,
+  SecretKey,
+  Signature,
   generateKeyPair,
   publicKeySize,
   secretKeySize,
@@ -27,6 +33,16 @@ import {
   SLH_DSA_SHA2_TEST_ENTROPY,
   SLH_DSA_SHA2_TEST_MESSAGE,
 } from "../../tests/vectors/nodejs/slh_dsa_sha2_golden_vectors";
+
+function expectBadArgument(fn: () => unknown): void {
+  try {
+    fn();
+    throw new Error("expected PqcError BAD_ARGUMENT");
+  } catch (err) {
+    expect(err).toBeInstanceOf(PqcError);
+    expect((err as PqcError).code).toBe(ErrorCode.BAD_ARGUMENT);
+  }
+}
 
 describe("Bitcoin PQC", () => {
   function getRandomBytes(size: number): Uint8Array {
@@ -234,5 +250,142 @@ describe("Bitcoin PQC", () => {
         generateKeyPair(Algorithm.SECP256K1_SCHNORR, getRandomBytes(31));
       }).toThrow(PqcError);
     });
+  });
+
+  describe("algorithm integer checks", () => {
+    const entropy = SECP256K1_BIP340_ROW0_SECRET;
+    const beyondUint32 = 2 ** 32;
+    const badAlgorithms: unknown[] = [
+      Number.NaN,
+      null,
+      undefined,
+      0.5,
+      1.5,
+      beyondUint32,
+    ];
+
+    test("NaN, null, undefined, floats, and 1<<32 throw BAD_ARGUMENT", () => {
+      for (const algorithm of badAlgorithms) {
+        const typed = algorithm as Algorithm;
+        expectBadArgument(() => publicKeySize(typed));
+        expectBadArgument(() => secretKeySize(typed));
+        expectBadArgument(() => signatureSize(typed));
+        expectBadArgument(() => generateKeyPair(typed, entropy));
+        expectBadArgument(() => new PublicKey(typed, entropy));
+        expectBadArgument(() => new SecretKey(typed, entropy));
+        expectBadArgument(() => new Signature(typed, Buffer.alloc(64)));
+      }
+    });
+
+    test("verify rejects coerced algorithm values that would alias Schnorr", () => {
+      const keys = generateKeyPair(
+        Algorithm.SECP256K1_SCHNORR,
+        SECP256K1_BIP340_ROW0_SECRET
+      );
+      const signature = sign(keys.secretKey, SECP256K1_BIP340_ROW0_MESSAGE);
+      const msg64 = Buffer.concat([
+        SECP256K1_BIP340_ROW0_MESSAGE,
+        Buffer.alloc(32, 0x01),
+      ]);
+      const pk = new PublicKey(
+        Algorithm.SECP256K1_SCHNORR,
+        keys.publicKey.bytes
+      );
+
+      for (const algorithm of [Number.NaN, 0.5, beyondUint32]) {
+        (pk as { algorithm: number }).algorithm = algorithm;
+        expectBadArgument(() =>
+          verify(pk, msg64, signature)
+        );
+      }
+    });
+  });
+
+  describe("verify Signature.algorithm mismatch", () => {
+    test("rejects a Signature whose algorithm does not match the public key", () => {
+      const schnorr = generateKeyPair(
+        Algorithm.SECP256K1_SCHNORR,
+        SECP256K1_BIP340_ROW0_SECRET
+      );
+      const signature = sign(schnorr.secretKey, SECP256K1_BIP340_ROW0_MESSAGE);
+      const mismatched = new Signature(Algorithm.ML_DSA_44, signature.bytes);
+
+      expectBadArgument(() =>
+        verify(schnorr.publicKey, SECP256K1_BIP340_ROW0_MESSAGE, mismatched)
+      );
+    });
+  });
+
+  describe("SecretKey inspect redaction", () => {
+    test("util.inspect does not print SecretKey bytes", () => {
+      const distinctive = Uint8Array.from(
+        { length: 32 },
+        (_, i) => 0xa1 + (i % 13)
+      );
+      const secretKey = new SecretKey(
+        Algorithm.SECP256K1_SCHNORR,
+        distinctive
+      );
+      const publicKey = new PublicKey(
+        Algorithm.SECP256K1_SCHNORR,
+        new Uint8Array(32).fill(0xcd)
+      );
+      const keypair = new KeyPair(publicKey, secretKey);
+      const leakedVec = Array.from(distinctive).join(", ");
+      const leakedHex = Buffer.from(distinctive).toString("hex");
+
+      const inspectedKey = inspect(secretKey);
+      const inspectedPair = inspect(keypair);
+
+      expect(inspectedKey).toContain("REDACTED");
+      expect(inspectedKey).not.toContain(leakedHex);
+      expect(inspectedKey).not.toContain(leakedVec);
+      expect(inspectedPair).toContain("REDACTED");
+      expect(inspectedPair).not.toContain(leakedHex);
+      expect(inspectedPair).not.toContain(leakedVec);
+    });
+  });
+});
+
+describe("native addon algorithm checks", () => {
+  const native = require("../build/Release/bitcoinpqc") as {
+    bitcoin_pqc_public_key_size: (algorithm: unknown) => number;
+    bitcoin_pqc_secret_key_size: (algorithm: unknown) => number;
+    bitcoin_pqc_signature_size: (algorithm: unknown) => number;
+    bitcoin_pqc_keygen: (algorithm: unknown, randomData: Uint8Array) => unknown;
+    bitcoin_pqc_sign: (
+      algorithm: unknown,
+      secretKey: Uint8Array,
+      message: Uint8Array
+    ) => unknown;
+    bitcoin_pqc_verify: (
+      algorithm: unknown,
+      publicKey: Uint8Array,
+      message: Uint8Array,
+      signature: Uint8Array
+    ) => unknown;
+  };
+  const pk = Buffer.alloc(32);
+  const sk = Buffer.alloc(32);
+  const msg = Buffer.alloc(32);
+  const sig = Buffer.alloc(64);
+  const beyondUint32 = 2 ** 32;
+  const badAlgorithms: unknown[] = [
+    Number.NaN,
+    null,
+    undefined,
+    0.5,
+    beyondUint32,
+  ];
+
+  test("NaN, null, undefined, floats, and 1<<32 throw before FFI", () => {
+    for (const algorithm of badAlgorithms) {
+      expect(() => native.bitcoin_pqc_public_key_size(algorithm)).toThrow();
+      expect(() => native.bitcoin_pqc_secret_key_size(algorithm)).toThrow();
+      expect(() => native.bitcoin_pqc_signature_size(algorithm)).toThrow();
+      expect(() => native.bitcoin_pqc_keygen(algorithm, pk)).toThrow();
+      expect(() => native.bitcoin_pqc_sign(algorithm, sk, msg)).toThrow();
+      expect(() => native.bitcoin_pqc_verify(algorithm, pk, msg, sig)).toThrow();
+    }
   });
 });

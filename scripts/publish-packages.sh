@@ -5,7 +5,9 @@
 # Does not publish the private Emscripten package, @jbride/bitcoinpqc,
 # @jbride/bitcoinpqc-wasm, or fuzz.
 #
-# Default path uploads. --no-upload builds the same 0.5.0 artifacts and stops.
+# cargo publish / --dry-run runs before mutating tracked nodejs/wasm trees.
+# Default path uploads. --no-upload still builds Node (tsc + node-gyp) and
+# the same 0.6.0 artifacts, then stops.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,7 +25,9 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}"
 export MAKEFLAGS="${MAKEFLAGS:--j8}"
 export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-8}"
 
-EXPECTED="0.5.0"
+EXPECTED="0.6.0"
+# Superproject gitlink pin. Print and check. Do not hop the submodule.
+EXPECTED_GITLINK="b092a8cc9412f4c542d814f01ef7d637705e2aac"
 
 package_version() {
   awk '
@@ -69,6 +73,18 @@ if [[ "$fuzz_version" == "$EXPECTED" ]]; then
   exit 1
 fi
 
+gitlink="$(git ls-files --stage -- libbitcoinpqc | awk '{ print $2 }')"
+echo "libbitcoinpqc gitlink ${gitlink}"
+if [[ -z "$gitlink" ]]; then
+  echo "refusing to publish: libbitcoinpqc gitlink is not recorded" >&2
+  exit 1
+fi
+if [[ "$gitlink" != "$EXPECTED_GITLINK" ]]; then
+  echo "refusing to publish: libbitcoinpqc gitlink is ${gitlink}, expected ${EXPECTED_GITLINK}" >&2
+  echo "not changing the gitlink" >&2
+  exit 1
+fi
+
 # Host Python is externally managed and may not have the build frontend.
 # A private venv supplies `python3 -m build` and `twine` without a system install.
 if ! python3 -c 'import build' >/dev/null 2>&1 || ! command -v twine >/dev/null 2>&1; then
@@ -80,35 +96,28 @@ if ! python3 -c 'import build' >/dev/null 2>&1 || ! command -v twine >/dev/null 
   export PATH="$tools/bin:$PATH"
 fi
 
-echo "Building fresh ${EXPECTED} artifacts (dropping leftover 0.4.1 dists)"
+echo "Building fresh ${EXPECTED} artifacts (python/dist must contain only ${EXPECTED})"
 rm -rf python/dist
 mkdir -p python/dist
 (
   cd python
   python3 -m build
 )
-if ls python/dist | grep -q '0\.4\.1'; then
-  echo "python/dist still contains 0.4.1 artifacts" >&2
-  exit 1
-fi
-if ! ls python/dist | grep -q "${EXPECTED}"; then
+shopt -s nullglob
+dist_files=(python/dist/*)
+if [[ ${#dist_files[@]} -eq 0 ]]; then
   echo "python/dist has no ${EXPECTED} artifact" >&2
   exit 1
 fi
-
-(
-  cd nodejs
-  if [[ -d "$ROOT/wasm/vendor/secp256k1/src" ]]; then
-    SECP256K1_SRC="$ROOT/wasm/vendor/secp256k1" bash scripts/sync-c-sources.sh
-  else
-    bash scripts/sync-c-sources.sh
+for f in "${dist_files[@]}"; do
+  [[ -f "$f" ]] || continue
+  base="${f##*/}"
+  if [[ "$base" != *"${EXPECTED}"* ]]; then
+    echo "python/dist contains non-${EXPECTED} artifact: ${base}" >&2
+    exit 1
   fi
-)
-(
-  cd wasm
-  npm run build
-)
-bash nodejs/scripts/assemble-npm-package.sh
+done
+shopt -u nullglob
 
 echo "crates.io bitcoinpqc ${EXPECTED}"
 echo "PyPI bitcoinpqc ${EXPECTED}"
@@ -118,12 +127,45 @@ echo "not publishing @jbride/bitcoinpqc"
 echo "not publishing @jbride/bitcoinpqc-wasm"
 echo "not publishing fuzz"
 
+# crates.io before mutating tracked nodejs/wasm (assemble overwrites nodejs/wasm/).
 if [[ "$NO_UPLOAD" -eq 1 ]]; then
-  echo "no-upload: skipped cargo publish, twine upload, and npm publish"
+  cargo publish --dry-run
+else
+  cargo publish
+fi
+
+# npm prepare runs "npm run build" -> sync-c-sources.sh. Export a copy with
+# no .git so prepare does not clone bitcoin-core and does not nest a git repo.
+if [[ ! -d "$ROOT/wasm/vendor/secp256k1/src" ]]; then
+  echo "refusing to continue: missing ${ROOT}/wasm/vendor/secp256k1 (needed so npm does not clone bitcoin-core)" >&2
+  exit 1
+fi
+secp_src="$(mktemp -d)"
+cleanup_secp() {
+  rm -rf "$secp_src"
+}
+trap cleanup_secp EXIT
+cp -a "$ROOT/wasm/vendor/secp256k1/." "$secp_src/"
+rm -rf "$secp_src/.git"
+export SECP256K1_SRC="$secp_src"
+
+# --no-upload still compiles TypeScript and the native addon.
+(
+  cd nodejs
+  npm run build
+)
+rm -rf "$ROOT/nodejs/src/c_sources/secp256k1/.git"
+(
+  cd wasm
+  npm run build
+)
+bash nodejs/scripts/assemble-npm-package.sh
+
+if [[ "$NO_UPLOAD" -eq 1 ]]; then
+  echo "no-upload: cargo publish --dry-run done; skipped cargo publish, twine upload, and npm publish"
   exit 0
 fi
 
-cargo publish
 (
   cd python
   twine upload dist/*

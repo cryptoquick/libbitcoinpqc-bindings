@@ -1,3 +1,5 @@
+import { inspect } from "util";
+
 /**
  * Bitcoin PQC algorithm identifiers
  */
@@ -58,6 +60,27 @@ export class PqcError extends Error {
   }
 }
 
+const VALID_ALGORITHMS: ReadonlySet<number> = new Set([
+  Algorithm.SECP256K1_SCHNORR,
+  Algorithm.ML_DSA_44,
+  Algorithm.SLH_DSA_SHA2_128S,
+]);
+
+export function assertValidAlgorithm(
+  algorithm: unknown
+): asserts algorithm is Algorithm {
+  if (
+    typeof algorithm !== "number" ||
+    !Number.isInteger(algorithm) ||
+    !VALID_ALGORITHMS.has(algorithm)
+  ) {
+    throw new PqcError(
+      ErrorCode.BAD_ARGUMENT,
+      "Algorithm must be an integer in {0, 1, 2}"
+    );
+  }
+}
+
 /**
  * Public key wrapper
  */
@@ -68,6 +91,7 @@ export class PublicKey {
   readonly bytes: Uint8Array;
 
   constructor(algorithm: Algorithm, bytes: Uint8Array) {
+    assertValidAlgorithm(algorithm);
     this.algorithm = algorithm;
     this.bytes = bytes;
   }
@@ -83,8 +107,13 @@ export class SecretKey {
   readonly bytes: Uint8Array;
 
   constructor(algorithm: Algorithm, bytes: Uint8Array) {
+    assertValidAlgorithm(algorithm);
     this.algorithm = algorithm;
     this.bytes = bytes;
+  }
+
+  [inspect.custom](): string {
+    return `SecretKey { algorithm: ${this.algorithm}, bytes: [REDACTED] }`;
   }
 }
 
@@ -98,6 +127,7 @@ export class Signature {
   readonly bytes: Uint8Array;
 
   constructor(algorithm: Algorithm, bytes: Uint8Array) {
+    assertValidAlgorithm(algorithm);
     this.algorithm = algorithm;
     this.bytes = bytes;
   }

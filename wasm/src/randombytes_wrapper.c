@@ -52,11 +52,9 @@ static void randombytes_impl(uint8_t *out, size_t outlen) {
     }
 
     if (g_random_data == NULL || g_random_data_size == 0) {
-        /* No entropy available -- this should not happen in WASM since
-         * JavaScript always provides entropy before calling keygen/sign.
-         * Zero-fill as a safe fallback rather than calling abort(). */
-        memset(out, 0, outlen);
-        return;
+        /* No entropy available. JS must call pqc_randombytes_init() first.
+         * Fail closed instead of signing with zeros. */
+        abort();
     }
 
     /* Serve from user-provided buffer, cycling if necessary */

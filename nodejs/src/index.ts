@@ -1,6 +1,7 @@
 import { getLibrary } from "./library";
 import {
   Algorithm,
+  assertValidAlgorithm,
   ErrorCode,
   KeyPair,
   PqcError,
@@ -27,6 +28,7 @@ export {
  * @returns The public key size in bytes
  */
 export function publicKeySize(algorithm: Algorithm): number {
+  assertValidAlgorithm(algorithm);
   return getLibrary().bitcoin_pqc_public_key_size(algorithm);
 }
 
@@ -37,6 +39,7 @@ export function publicKeySize(algorithm: Algorithm): number {
  * @returns The secret key size in bytes
  */
 export function secretKeySize(algorithm: Algorithm): number {
+  assertValidAlgorithm(algorithm);
   return getLibrary().bitcoin_pqc_secret_key_size(algorithm);
 }
 
@@ -47,6 +50,7 @@ export function secretKeySize(algorithm: Algorithm): number {
  * @returns The signature size in bytes
  */
 export function signatureSize(algorithm: Algorithm): number {
+  assertValidAlgorithm(algorithm);
   return getLibrary().bitcoin_pqc_signature_size(algorithm);
 }
 
@@ -66,6 +70,8 @@ export function generateKeyPair(
   algorithm: Algorithm,
   randomData: Uint8Array
 ): KeyPair {
+  assertValidAlgorithm(algorithm);
+
   if (!(randomData instanceof Uint8Array)) {
     throw new PqcError(
       ErrorCode.BAD_ARGUMENT,
@@ -114,13 +120,15 @@ export function sign(secretKey: SecretKey, message: Uint8Array): Signature {
     throw new PqcError(ErrorCode.BAD_ARGUMENT, "Message must be a Uint8Array");
   }
 
+  assertValidAlgorithm(secretKey.algorithm);
+
   if (
     secretKey.algorithm === Algorithm.SECP256K1_SCHNORR &&
-    message.length < 32
+    message.length !== 32
   ) {
     throw new PqcError(
       ErrorCode.BAD_ARGUMENT,
-      "Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
+      "Message must be exactly 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
     );
   }
 
@@ -163,18 +171,32 @@ export function verify(
     throw new PqcError(ErrorCode.BAD_ARGUMENT, "Message must be a Uint8Array");
   }
 
+  assertValidAlgorithm(publicKey.algorithm);
+
   if (
     publicKey.algorithm === Algorithm.SECP256K1_SCHNORR &&
-    message.length < 32
+    message.length !== 32
   ) {
     throw new PqcError(
       ErrorCode.BAD_ARGUMENT,
-      "Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
+      "Message must be exactly 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
     );
   }
 
   const lib = getLibrary();
-  const sigBytes = signature instanceof Signature ? signature.bytes : signature;
+  let sigBytes: Uint8Array;
+  if (signature instanceof Signature) {
+    assertValidAlgorithm(signature.algorithm);
+    if (signature.algorithm !== publicKey.algorithm) {
+      throw new PqcError(
+        ErrorCode.BAD_ARGUMENT,
+        "Signature algorithm does not match public key algorithm"
+      );
+    }
+    sigBytes = signature.bytes;
+  } else {
+    sigBytes = signature;
+  }
 
   if (!(sigBytes instanceof Uint8Array)) {
     throw new PqcError(

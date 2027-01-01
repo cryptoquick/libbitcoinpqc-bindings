@@ -195,7 +195,7 @@ verify(&keypair.public_key, message, &signature).unwrap();
 
 ## Python API Usage
 
-[Python bindings](https://pypi.org/project/bitcoinpqc/0.5.0/) for all three algorithms.
+[Python bindings](https://pypi.org/project/bitcoinpqc/0.6.0/) for all three algorithms.
 
 ### Installation
 

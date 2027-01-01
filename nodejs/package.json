@@ -1,6 +1,6 @@
 {
   "name": "bitcoinpqc",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "NodeJS TypeScript bindings for Bitcoin PQC library",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -69,7 +69,8 @@
     },
     "./wasm": {
       "types": "./wasm/index.d.ts",
-      "default": "./wasm/index.js"
+      "import": "./wasm/index.mjs",
+      "default": "./wasm/index.mjs"
     }
   }
 }

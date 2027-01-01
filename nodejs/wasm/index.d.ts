@@ -33,7 +33,7 @@ export interface BitcoinPQCModule {
     cwrap: (func: string, returnType: string, argTypes: string[]) => Function;
     _malloc: (size: number) => number;
     _free: (ptr: number) => void;
-    HEAP8: Uint8Array;
+    HEAP8: Int8Array | Uint8Array;
     HEAP32: Int32Array;
     HEAPU8: Uint8Array;
 }

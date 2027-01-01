@@ -34,18 +34,23 @@ class TestBitcoinPQC(unittest.TestCase):
     def test_package_version(self):
         """Consumers read bitcoinpqc.__version__ from the installed package."""
         print(f"python bitcoinpqc {bitcoinpqc.__version__}")
-        self.assertEqual(bitcoinpqc.__version__, "0.5.0")
+        self.assertEqual(bitcoinpqc.__version__, "0.6.0")
 
     def test_loads_real_c_library(self):
-        """Fail if ctypes mock mode is active; goldens need the real C library."""
+        """Fail if ctypes mock fallback is present; goldens need the real C library."""
+        mod = bitcoinpqc.bitcoinpqc
+        mock_mode_name = "_MOCK" + "_MODE"
+        public_mock_name = "MOCK" + "_MODE"
         self.assertFalse(
-            bitcoinpqc.bitcoinpqc.MOCK_MODE,
-            "expected real libbitcoinpqc; mock mode is active",
+            hasattr(mod, mock_mode_name),
+            "expected real libbitcoinpqc; mock mode attribute is present",
         )
         self.assertFalse(
-            bitcoinpqc.bitcoinpqc._MOCK_MODE,
-            "expected real libbitcoinpqc; mock mode is active",
+            hasattr(mod, public_mock_name),
+            "expected real libbitcoinpqc; mock mode attribute is present",
         )
+        self.assertTrue(hasattr(mod, "_lib"))
+        self.assertTrue(hasattr(mod._lib, "bitcoin_pqc_keygen"))
 
     def test_algorithm_enum_values(self):
         """Algorithm wire values match the C API."""

@@ -4,34 +4,66 @@ resolver = "2"
 
 [package]
 name = "bitcoinpqc"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 authors = ["Hunter Beast <hunter@surmount.systems>"]
 description = "Tapscript signature algorithms for Bitcoin P2MR (BIP 360): secp256k1 Schnorr, ML-DSA-44, and SLH-DSA-SHA2-128s"
 repository = "https://github.com/cryptoquick/libbitcoinpqc-bindings"
 license = "MIT"
 keywords = ["bitcoin", "cryptography", "bip360", "p2mr", "tapscript"]
+# Binding trees publish separately. Keep wasm C shims that build.rs compiles.
+exclude = [
+    "/nodejs/**",
+    "/python/**",
+    "/wasm/bin/**",
+    "/wasm/docs/**",
+    "/wasm/examples/**",
+    "/wasm/test/**",
+    "/wasm/src/index.ts",
+    "/wasm/package.json",
+    "/wasm/package-lock.json",
+    "/wasm/tsconfig.json",
+    "/wasm/index.html",
+    "/wasm/README.md",
+    "/wasm/LICENSE",
+    "/wasm/wasm-test-runner.sh",
+    "/wasm/.npmignore",
+    "/wasm/.gitignore",
+    "/examples/bip360-workshop/**",
+    "/package-lock.json",
+    "/.github/**",
+]
 
 [dependencies]
 hex = "0.4.3"
-libc = "0.2.191"
 bitmask-enum = "2.2.5"
+zeroize = "1"
+criterion = { version = "0.8.2", optional = true }
+serde = { version = "1.0.230", features = ["derive"], optional = true }
+
 # wasm32-unknown-unknown has no default getrandom 0.4 backend.
 # The wasm_js feature selects Crypto.getRandomValues. getrandom 0.4
 # does not treat getrandom_backend="wasm_js" as an opt-in backend.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 getrandom = { version = "0.4.3", features = ["wasm_js"] }
-criterion = { version = "0.8.2", optional = true }
-serde = { version = "1.0.229", features = ["derive"], optional = true }
 
 [build-dependencies]
+# bindgen 0.73.2: syn >=2,<4 and prettyplease >=0.2.7,<0.4 (verbatim).
+# prettyplease 0.2 uses syn 2; 0.3 uses syn 3. Mixing those majors fails
+# ParseQuote (rust-lang/rust-bindgen#3448). bindgen 0.73.2 allows syn 3,
+# so prettyplease 0.3 pulls syn 3 into bindgen's compile. Pin prettyplease
+# 0.2 so bindgen stays on syn 2. cargo update still max-resolves bindgen
+# onto syn 3; keep bindgen on syn 2.0.119 in Cargo.lock (serde_derive and
+# wasm-bindgen keep syn 3). No newer bindgen on crates.io than 0.73.2.
 bindgen = "0.73.2"
+prettyplease = { version = "=0.2.37", features = ["verbatim"] }
 cc = "1.13.0"
 cmake = "0.1.58"
 
 [dev-dependencies]
 hex = "0.4.3"
 rand = "0.10.4"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["unbounded_depth"] }
 sha2 = "0.11.3"
 # BIP 340 sign-with-aux for p2mr_spending.json (all-zero aux).

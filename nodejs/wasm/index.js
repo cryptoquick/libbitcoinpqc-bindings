@@ -17,11 +17,63 @@ export var Algorithm;
 const MIN_PQC_KEYGEN_ENTROPY = 128;
 const MIN_SECP_KEYGEN_ENTROPY = 32;
 const MIN_SECP_MESSAGE_LENGTH = 32;
+const EXACT_32_MESSAGE = 'Message must be exactly 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)';
+const VALID_ALGORITHMS = new Set([
+    Algorithm.SECP256K1_SCHNORR,
+    Algorithm.ML_DSA_44,
+    Algorithm.SLH_DSA_SHA2_128S,
+]);
 function minKeygenEntropySize(algorithm) {
     return algorithm === Algorithm.SECP256K1_SCHNORR ? MIN_SECP_KEYGEN_ENTROPY : MIN_PQC_KEYGEN_ENTROPY;
 }
 function algorithmName(algorithm) {
     return Algorithm[algorithm] ?? String(algorithm);
+}
+function assertValidAlgorithm(algorithm) {
+    if (typeof algorithm !== 'number' ||
+        !Number.isInteger(algorithm) ||
+        !VALID_ALGORITHMS.has(algorithm)) {
+        throw new Error('Algorithm must be an integer in {0, 1, 2}');
+    }
+}
+function assertUint8Array(value, name) {
+    if (!(value instanceof Uint8Array)) {
+        throw new Error(`${name} must be a Uint8Array`);
+    }
+}
+function heapU8(mod) {
+    if (mod.HEAPU8) {
+        return mod.HEAPU8;
+    }
+    return new Uint8Array(mod.HEAP8.buffer, mod.HEAP8.byteOffset, mod.HEAP8.byteLength);
+}
+function mallocOrThrow(mod, size) {
+    const ptr = mod._malloc(size);
+    if (ptr === 0) {
+        throw new Error('WASM malloc failed');
+    }
+    return ptr;
+}
+function copyHeapBytes(mod, ptr, size) {
+    return new Uint8Array(heapU8(mod).subarray(ptr, ptr + size));
+}
+function writeUint32(mod, ptr, value) {
+    if (mod.HEAP32) {
+        mod.HEAP32[ptr >> 2] = value;
+        return;
+    }
+    const heap = heapU8(mod);
+    heap[ptr] = value & 0xff;
+    heap[ptr + 1] = (value >> 8) & 0xff;
+    heap[ptr + 2] = (value >> 16) & 0xff;
+    heap[ptr + 3] = (value >> 24) & 0xff;
+}
+function zeroAndFree(mod, ptr, length) {
+    if (ptr === 0) {
+        return;
+    }
+    heapU8(mod).fill(0, ptr, ptr + length);
+    mod._free(ptr);
 }
 /**
  * BitcoinPQC class - Main interface for the WASM library
@@ -55,7 +107,7 @@ export class BitcoinPQC {
                 moduleFactory = globalModule;
             }
             else {
-                // Try to load via dynamic import (bitcoinpqc.js should be in same directory as dist/index.js)
+                // Try to load via dynamic import (bitcoinpqc.js should be in same directory as dist/index.mjs)
                 // Use type assertion to avoid TypeScript error about missing module
                 try {
                     const module = await import('./bitcoinpqc.js');
@@ -67,19 +119,15 @@ export class BitcoinPQC {
             }
         }
         else {
-            // Node.js - use dynamic import for ES module compatibility
+            // Node.js: load Emscripten bitcoinpqc.js as CommonJS. Do not treat it as ESM.
             const { createRequire } = await import('module');
             const require = createRequire(import.meta.url);
-            // Use require for path and fs since they're CommonJS modules
             const path = require('path');
             const fs = require('fs');
-            // Get the directory of the current module
-            // import.meta.url is a file:// URL, need to convert to path
             const currentFileUrl = import.meta.url;
             const __dirname = path.dirname(currentFileUrl.startsWith('file://')
                 ? new URL(currentFileUrl).pathname
                 : currentFileUrl);
-            // In dist/, bitcoinpqc.js should be in the same directory
             const wasmPath = path.join(__dirname, './bitcoinpqc.js');
             if (!fs.existsSync(wasmPath)) {
                 throw new Error(`bitcoinpqc.js not found at ${wasmPath}. Make sure to build the WASM module first.`);
@@ -143,6 +191,7 @@ export class BitcoinPQC {
      */
     publicKeySize(algorithm) {
         this.ensureInitialized();
+        assertValidAlgorithm(algorithm);
         return this.module.ccall('bitcoin_pqc_public_key_size', 'number', ['number'], [algorithm]);
     }
     /**
@@ -150,6 +199,7 @@ export class BitcoinPQC {
      */
     secretKeySize(algorithm) {
         this.ensureInitialized();
+        assertValidAlgorithm(algorithm);
         return this.module.ccall('bitcoin_pqc_secret_key_size', 'number', ['number'], [algorithm]);
     }
     /**
@@ -157,6 +207,7 @@ export class BitcoinPQC {
      */
     signatureSize(algorithm) {
         this.ensureInitialized();
+        assertValidAlgorithm(algorithm);
         return this.module.ccall('bitcoin_pqc_signature_size', 'number', ['number'], [algorithm]);
     }
     /**
@@ -166,36 +217,43 @@ export class BitcoinPQC {
      */
     generateKeypair(algorithm, randomData) {
         this.ensureInitialized();
+        assertValidAlgorithm(algorithm);
+        assertUint8Array(randomData, 'Random data');
         const mod = this.module;
         const minEntropy = minKeygenEntropySize(algorithm);
         if (randomData.length < minEntropy) {
             throw new Error(`Random data must be at least ${minEntropy} bytes for ${algorithmName(algorithm)}`);
         }
-        const randomPtr = mod._malloc(randomData.length);
-        mod.HEAP8.set(randomData, randomPtr);
-        const keypairPtr = mod._malloc(32);
-        const result = mod.ccall('bitcoin_pqc_keygen', 'number', ['number', 'number', 'number', 'number'], [algorithm, keypairPtr, randomPtr, randomData.length]);
-        mod._free(randomPtr);
-        if (result !== 0) {
-            mod._free(keypairPtr);
-            throw new Error(`Key generation failed with error code: ${result}`);
+        const randomPtr = mallocOrThrow(mod, randomData.length);
+        try {
+            heapU8(mod).set(randomData, randomPtr);
+            const keypairPtr = mallocOrThrow(mod, 32);
+            try {
+                const result = mod.ccall('bitcoin_pqc_keygen', 'number', ['number', 'number', 'number', 'number'], [algorithm, keypairPtr, randomPtr, randomData.length]);
+                if (result !== 0) {
+                    throw new Error(`Key generation failed with error code: ${result}`);
+                }
+                const publicKeyPtr = this.readUint32(keypairPtr + 4);
+                const secretKeyPtr = this.readUint32(keypairPtr + 8);
+                const publicKeySize = this.readUint32(keypairPtr + 12);
+                const secretKeySize = this.readUint32(keypairPtr + 16);
+                const publicKey = copyHeapBytes(mod, publicKeyPtr, publicKeySize);
+                const secretKey = copyHeapBytes(mod, secretKeyPtr, secretKeySize);
+                mod.ccall('bitcoin_pqc_keypair_free', 'void', ['number'], [keypairPtr]);
+                return {
+                    publicKey,
+                    secretKey,
+                    publicKeySize,
+                    secretKeySize,
+                };
+            }
+            finally {
+                mod._free(keypairPtr);
+            }
         }
-        // Read keypair structure
-        const publicKeyPtr = this.readUint32(keypairPtr + 4);
-        const secretKeyPtr = this.readUint32(keypairPtr + 8);
-        const publicKeySize = this.readUint32(keypairPtr + 12);
-        const secretKeySize = this.readUint32(keypairPtr + 16);
-        // Read keys from memory (copy before freeing native allocations)
-        const publicKey = new Uint8Array(mod.HEAP8.subarray(publicKeyPtr, publicKeyPtr + publicKeySize));
-        const secretKey = new Uint8Array(mod.HEAP8.subarray(secretKeyPtr, secretKeyPtr + secretKeySize));
-        mod.ccall('bitcoin_pqc_keypair_free', 'void', ['number'], [keypairPtr]);
-        mod._free(keypairPtr);
-        return {
-            publicKey,
-            secretKey,
-            publicKeySize,
-            secretKeySize,
-        };
+        finally {
+            zeroAndFree(mod, randomPtr, randomData.length);
+        }
     }
     /**
      * Sign a message
@@ -205,43 +263,47 @@ export class BitcoinPQC {
      */
     sign(secretKey, message, algorithm) {
         this.ensureInitialized();
+        assertValidAlgorithm(algorithm);
+        assertUint8Array(secretKey, 'Secret key');
+        assertUint8Array(message, 'Message');
         const mod = this.module;
-        if (algorithm === Algorithm.SECP256K1_SCHNORR && message.length < MIN_SECP_MESSAGE_LENGTH) {
-            throw new Error('Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)');
+        if (algorithm === Algorithm.SECP256K1_SCHNORR && message.length !== MIN_SECP_MESSAGE_LENGTH) {
+            throw new Error(EXACT_32_MESSAGE);
         }
-        const secretKeyPtr = mod._malloc(secretKey.length);
-        mod.HEAP8.set(secretKey, secretKeyPtr);
-        const messagePtr = mod._malloc(message.length);
-        mod.HEAP8.set(message, messagePtr);
-        const signaturePtr = mod._malloc(16);
-        mod.HEAP8.fill(0, signaturePtr, signaturePtr + 16);
-        // Set algorithm field
-        if (mod.HEAP32) {
-            mod.HEAP32[signaturePtr >> 2] = algorithm;
+        const secretKeyPtr = mallocOrThrow(mod, secretKey.length);
+        try {
+            heapU8(mod).set(secretKey, secretKeyPtr);
+            const messagePtr = mallocOrThrow(mod, message.length);
+            try {
+                heapU8(mod).set(message, messagePtr);
+                const signaturePtr = mallocOrThrow(mod, 16);
+                try {
+                    heapU8(mod).fill(0, signaturePtr, signaturePtr + 16);
+                    writeUint32(mod, signaturePtr, algorithm);
+                    const result = mod.ccall('bitcoin_pqc_sign', 'number', ['number', 'number', 'number', 'number', 'number', 'number'], [algorithm, secretKeyPtr, secretKey.length, messagePtr, message.length, signaturePtr]);
+                    if (result !== 0) {
+                        throw new Error(`Signing failed with error code: ${result}`);
+                    }
+                    const signatureDataPtr = this.readUint32(signaturePtr + 4);
+                    const signatureSize = this.readUint32(signaturePtr + 8);
+                    const signature = copyHeapBytes(mod, signatureDataPtr, signatureSize);
+                    mod.ccall('bitcoin_pqc_signature_free', 'void', ['number'], [signaturePtr]);
+                    return {
+                        bytes: signature,
+                        size: signatureSize,
+                    };
+                }
+                finally {
+                    mod._free(signaturePtr);
+                }
+            }
+            finally {
+                mod._free(messagePtr);
+            }
         }
-        else {
-            mod.HEAP8[signaturePtr] = algorithm & 0xFF;
-            mod.HEAP8[signaturePtr + 1] = (algorithm >> 8) & 0xFF;
-            mod.HEAP8[signaturePtr + 2] = (algorithm >> 16) & 0xFF;
-            mod.HEAP8[signaturePtr + 3] = (algorithm >> 24) & 0xFF;
+        finally {
+            zeroAndFree(mod, secretKeyPtr, secretKey.length);
         }
-        const result = mod.ccall('bitcoin_pqc_sign', 'number', ['number', 'number', 'number', 'number', 'number', 'number'], [algorithm, secretKeyPtr, secretKey.length, messagePtr, message.length, signaturePtr]);
-        mod._free(secretKeyPtr);
-        mod._free(messagePtr);
-        if (result !== 0) {
-            mod._free(signaturePtr);
-            throw new Error(`Signing failed with error code: ${result}`);
-        }
-        // Read signature structure
-        const signatureDataPtr = this.readUint32(signaturePtr + 4);
-        const signatureSize = this.readUint32(signaturePtr + 8);
-        const signature = new Uint8Array(mod.HEAP8.subarray(signatureDataPtr, signatureDataPtr + signatureSize));
-        mod.ccall('bitcoin_pqc_signature_free', 'void', ['number'], [signaturePtr]);
-        mod._free(signaturePtr);
-        return {
-            bytes: signature,
-            size: signatureSize,
-        };
     }
     /**
      * Verify a signature
@@ -252,21 +314,39 @@ export class BitcoinPQC {
      */
     verify(publicKey, message, signature, algorithm) {
         this.ensureInitialized();
-        const mod = this.module;
-        if (algorithm === Algorithm.SECP256K1_SCHNORR && message.length < MIN_SECP_MESSAGE_LENGTH) {
-            throw new Error('Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)');
+        assertValidAlgorithm(algorithm);
+        assertUint8Array(publicKey, 'Public key');
+        assertUint8Array(message, 'Message');
+        if (!signature || !(signature.bytes instanceof Uint8Array)) {
+            throw new Error('Signature bytes must be a Uint8Array');
         }
-        const publicKeyPtr = mod._malloc(publicKey.length);
-        mod.HEAP8.set(publicKey, publicKeyPtr);
-        const messagePtr = mod._malloc(message.length);
-        mod.HEAP8.set(message, messagePtr);
-        const signaturePtr = mod._malloc(signature.bytes.length);
-        mod.HEAP8.set(signature.bytes, signaturePtr);
-        const result = mod.ccall('bitcoin_pqc_verify', 'number', ['number', 'number', 'number', 'number', 'number', 'number', 'number'], [algorithm, publicKeyPtr, publicKey.length, messagePtr, message.length, signaturePtr, signature.bytes.length]);
-        mod._free(publicKeyPtr);
-        mod._free(messagePtr);
-        mod._free(signaturePtr);
-        return result === 0; // BITCOIN_PQC_OK = 0
+        const mod = this.module;
+        if (algorithm === Algorithm.SECP256K1_SCHNORR && message.length !== MIN_SECP_MESSAGE_LENGTH) {
+            throw new Error(EXACT_32_MESSAGE);
+        }
+        const publicKeyPtr = mallocOrThrow(mod, publicKey.length);
+        try {
+            heapU8(mod).set(publicKey, publicKeyPtr);
+            const messagePtr = mallocOrThrow(mod, message.length);
+            try {
+                heapU8(mod).set(message, messagePtr);
+                const signaturePtr = mallocOrThrow(mod, signature.bytes.length);
+                try {
+                    heapU8(mod).set(signature.bytes, signaturePtr);
+                    const result = mod.ccall('bitcoin_pqc_verify', 'number', ['number', 'number', 'number', 'number', 'number', 'number', 'number'], [algorithm, publicKeyPtr, publicKey.length, messagePtr, message.length, signaturePtr, signature.bytes.length]);
+                    return result === 0; // BITCOIN_PQC_OK = 0
+                }
+                finally {
+                    mod._free(signaturePtr);
+                }
+            }
+            finally {
+                mod._free(messagePtr);
+            }
+        }
+        finally {
+            mod._free(publicKeyPtr);
+        }
     }
     /**
      * Read a 32-bit unsigned integer from WASM memory
@@ -276,8 +356,11 @@ export class BitcoinPQC {
         if (mod.HEAP32) {
             return (mod.HEAP32[ptr >> 2] >>> 0);
         }
-        const heap = mod.HEAP8;
-        return (heap[ptr] | (heap[ptr + 1] << 8) | (heap[ptr + 2] << 16) | (heap[ptr + 3] << 24)) >>> 0;
+        const heap = heapU8(mod);
+        return ((heap[ptr] & 0xff) |
+            ((heap[ptr + 1] & 0xff) << 8) |
+            ((heap[ptr + 2] & 0xff) << 16) |
+            ((heap[ptr + 3] & 0xff) << 24)) >>> 0;
     }
     /**
      * Get the underlying WASM module (for advanced usage)

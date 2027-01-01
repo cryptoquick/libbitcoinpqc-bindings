@@ -204,6 +204,10 @@ fn build_wasm_lib(manifest_dir: &Path) {
         .define("PARAMS", "sphincs-sha2-128s")
         .define("CUSTOM_RANDOMBYTES", "1");
     include(&mut other);
+    // Match CMake -include src/spx_namespace.h on SPHINCS/SLH TUs. Not Dilithium or secp.
+    other
+        .flag("-include")
+        .flag(&pqc.join("src/spx_namespace.h"));
     for src in other_sources {
         other.file(pqc.join(src));
     }

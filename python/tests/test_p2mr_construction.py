@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -20,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from p2mr.p2mr import (  # noqa: E402
     BIP360_tests,
     default_fixtures_dir,
+    h2b,
     run_single_test,
+    tapleaf_hash,
 )
 
 
@@ -40,10 +44,16 @@ class TestP2mrConstruction(unittest.TestCase):
         vectors = data["test_vectors"]
         self.assertGreater(len(vectors), 0)
         failed = []
-        for i, v in enumerate(vectors):
-            if not run_single_test(v, i + 1):
-                failed.append(v.get("id", str(i)))
-        self.assertEqual(failed, [], f"failed vectors in {path.name}: {failed}")
+        buf = StringIO()
+        with redirect_stdout(buf), redirect_stderr(buf):
+            for i, v in enumerate(vectors):
+                if not run_single_test(v, i + 1):
+                    failed.append(v.get("id", str(i)))
+        self.assertEqual(
+            failed,
+            [],
+            f"failed vectors in {path.name}: {failed}\n{buf.getvalue()}",
+        )
 
     def test_p2mr_construction_json(self) -> None:
         """Classic construction vectors (full expected-value checks)."""
@@ -54,8 +64,58 @@ class TestP2mrConstruction(unittest.TestCase):
         self._run_fixture(self.pqc)
 
     def test_bip360_tests_helper(self) -> None:
-        self.assertEqual(BIP360_tests(str(self.construction)), 0)
-        self.assertEqual(BIP360_tests(str(self.pqc)), 0)
+        buf = StringIO()
+        with redirect_stdout(buf), redirect_stderr(buf):
+            construction_failures = BIP360_tests(str(self.construction))
+            pqc_failures = BIP360_tests(str(self.pqc))
+        self.assertEqual(construction_failures, 0)
+        self.assertEqual(pqc_failures, 0)
+        self.assertNotIn(
+            "FAILED 'p2mr_single_leaf_script_tree'",
+            buf.getvalue(),
+        )
+
+    def test_single_leaf_script_pubkey_is_op2_push32_tapleaf_root(self) -> None:
+        """Living BIP 360 scriptPubKey is OP_2 || PUSH32 || tapleaf root (ends 0x2b).
+
+        The last byte is merkle_root[-1], not a second PUSH32 (0x20) and not
+        leafVersion 192 (0xc0). bitcoin/bips bip-0360 p2mr_construction.json
+        and tests/vectors/p2mr/fixtures/p2mr_construction.json both use
+        ...adc8bf2b.
+        """
+        with self.construction.open(encoding="utf-8") as f:
+            data = json.load(f)
+        vec = next(
+            v
+            for v in data["test_vectors"]
+            if v["id"] == "p2mr_single_leaf_script_tree"
+        )
+        tree = vec["given"]["scriptTree"]
+        merkle = vec["intermediary"]["merkleRoot"]
+        spk = vec["expected"]["scriptPubKey"]
+        leaf_ver = tree["leafVersion"]
+        derived_leaf = tapleaf_hash(h2b(tree["script"]), leaf_ver)
+
+        self.assertEqual(leaf_ver, 192)
+        self.assertEqual(derived_leaf.hex(), merkle)
+        self.assertEqual(
+            merkle,
+            "c525714a7f49c28aedbbba78c005931a81c234b2f6c99a73e4d06082adc8bf2b",
+        )
+        self.assertEqual(spk, "5220" + merkle)
+        raw = bytes.fromhex(spk)
+        self.assertEqual(raw[0], 0x52)
+        self.assertEqual(raw[1], 0x20)
+        self.assertEqual(raw[2:], derived_leaf)
+        self.assertEqual(raw[-1], 0x2b)
+        self.assertNotEqual(raw[-1], 0x20)
+        self.assertNotEqual(raw[-1], leaf_ver)
+
+        buf = StringIO()
+        with redirect_stdout(buf), redirect_stderr(buf):
+            ok = run_single_test(vec, 1)
+        self.assertTrue(ok, buf.getvalue())
+        self.assertNotIn("FAILED", buf.getvalue())
 
     def test_construction_cli_exits_nonzero_on_mismatch(self) -> None:
         """A construction expected-value mismatch is process exit 1, not 0."""
@@ -83,10 +143,23 @@ class TestP2mrConstruction(unittest.TestCase):
             tampered_path = Path(tmp) / "p2mr_construction.json"
             tampered_path.write_text(json.dumps(data), encoding="utf-8")
 
+            buf = StringIO()
+            with redirect_stdout(buf), redirect_stderr(buf):
+                helper_failures = BIP360_tests(str(tampered_path))
+            captured = buf.getvalue()
             self.assertGreater(
-                BIP360_tests(str(tampered_path)),
+                helper_failures,
                 0,
                 "BIP360_tests must count a scriptPubKey mismatch as a failure",
+            )
+            self.assertIn("FAILED 'p2mr_single_leaf_script_tree'", captured)
+            self.assertIn(
+                "derived=5220c525714a7f49c28aedbbba78c005931a81c234b2f6c99a73e4d06082adc8bf2b",
+                captured,
+            )
+            self.assertIn(
+                "expected=5220c525714a7f49c28aedbbba78c005931a81c234b2f6c99a73e4d06082adc8bf20",
+                captured,
             )
 
             python_root = Path(__file__).resolve().parent.parent

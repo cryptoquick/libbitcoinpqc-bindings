@@ -7,7 +7,11 @@ set -e
 
 echo "Syncing C source files from libbitcoinpqc submodule..."
 
-# Remove existing c_sources directory
+# Remove existing c_sources directory. A prior copy from a
+# 0444/0555 SECP256K1_SRC (nix-store mode) is not writable.
+if [ -d src/c_sources ]; then
+    chmod -R u+w src/c_sources
+fi
 rm -rf src/c_sources
 
 # Create new c_sources directory
@@ -20,6 +24,10 @@ cp ../libbitcoinpqc/src/bitcoinpqc.c src/c_sources/
 echo "Copying secp256k1 Schnorr source files..."
 cp ../libbitcoinpqc/src/secp256k1_schnorr.c src/c_sources/
 cp ../libbitcoinpqc/src/secp256k1_schnorr.h src/c_sources/
+echo "Copying secure_zero.h..."
+cp ../libbitcoinpqc/src/secure_zero.h src/c_sources/
+echo "Copying spx_namespace.h..."
+cp ../libbitcoinpqc/src/spx_namespace.h src/c_sources/
 
 echo "Copying ML-DSA source files..."
 cp -r ../libbitcoinpqc/src/ml_dsa src/c_sources/
@@ -53,22 +61,23 @@ if [ -f ../libbitcoinpqc/src/randombytes_custom.h ]; then
     cp ../libbitcoinpqc/src/randombytes_custom.h src/c_sources/
 fi
 
-# Lock libsecp256k1 to bitcoin-core/secp256k1 commit 48305687ffb17d1785f213113487ab2c8aeb37d8
-# (full hash of refs/heads/master from git ls-remote on 2026-11-26, not a branch name).
-SECP_COMMIT="48305687ffb17d1785f213113487ab2c8aeb37d8"
-echo "Fetching libsecp256k1 ${SECP_COMMIT}..."
+# Honor SECP256K1_SRC. Prefer on-disk vendor / v0.8.0 as used by the C overlay.
+# Do not clone bitcoin-core over that pin. Strip .git from the secp copy.
 SECP_DIR=src/c_sources/secp256k1
+VENDOR_SECP="$(cd "$(dirname "$0")/../.." && pwd)/wasm/vendor/secp256k1"
 rm -rf "$SECP_DIR"
 if [ -n "${SECP256K1_SRC:-}" ] && [ -d "$SECP256K1_SRC" ]; then
+    echo "Copying libsecp256k1 from SECP256K1_SRC=${SECP256K1_SRC}..."
     cp -r "$SECP256K1_SRC" "$SECP_DIR"
+elif [ -f "$VENDOR_SECP/src/secp256k1.c" ]; then
+    echo "Copying libsecp256k1 from on-disk vendor ${VENDOR_SECP}..."
+    cp -r "$VENDOR_SECP" "$SECP_DIR"
 else
-    git clone --depth 1 https://github.com/bitcoin-core/secp256k1.git "$SECP_DIR"
-    actual_commit="$(git -C "$SECP_DIR" rev-parse HEAD)"
-    if [ "$actual_commit" != "$SECP_COMMIT" ]; then
-        git -C "$SECP_DIR" fetch --depth 1 origin "$SECP_COMMIT"
-        git -C "$SECP_DIR" checkout "$SECP_COMMIT"
-    fi
+    echo "Error: libsecp256k1 pin missing. Set SECP256K1_SRC or vendor wasm/vendor/secp256k1 (v0.8.0 as used by the C overlay)." >&2
+    exit 1
 fi
+chmod -R u+w "$SECP_DIR"
+rm -rf "$SECP_DIR/.git"
 
 # Update include paths in C source files
 echo "Updating include paths..."

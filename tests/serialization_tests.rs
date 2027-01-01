@@ -334,8 +334,19 @@ fn test_serde_roundtrip() {
         let reconstructed_sk: SecretKey =
             serde_json::from_str(&sk_json).expect("Failed to deserialize SecretKey");
         assert_eq!(
-            keypair.secret_key, reconstructed_sk,
-            "SecretKey roundtrip failed for {algorithm:?}"
+            reconstructed_sk.algorithm, keypair.secret_key.algorithm,
+            "SecretKey algorithm must survive serde for {algorithm:?}"
+        );
+        let signature_from_reconstructed = sign(&reconstructed_sk, message)
+            .unwrap_or_else(|_| panic!("reconstructed SecretKey must still sign for {algorithm:?}"));
+        assert!(
+            verify(&keypair.public_key, message, &signature_from_reconstructed).is_ok(),
+            "serde SecretKey roundtrip must still verify for {algorithm:?}"
+        );
+        let sk_debug = format!("{:?}", reconstructed_sk);
+        assert!(
+            !sk_debug.contains(&format!("{:?}", reconstructed_sk.bytes)),
+            "SecretKey Debug must not contain secret bytes after serde for {algorithm:?}"
         );
 
         let sig_json = serde_json::to_string(&signature).expect("Failed to serialize Signature");
@@ -359,7 +370,7 @@ integration_test! {
 fn test_keypair_serde_roundtrip() {
     use bitcoinpqc::KeyPair;
     use ml_dsa_golden_vectors::ML_DSA_44_TEST_ENTROPY;
-    use secp_golden_vectors::SECP256K1_BIP340_ROW0_SECRET;
+    use secp_golden_vectors::{SECP256K1_BIP340_ROW0_MESSAGE, SECP256K1_BIP340_ROW0_SECRET};
     use slh_golden_vectors::SLH_DSA_SHA2_TEST_ENTROPY;
 
     let test_cases: Vec<(Algorithm, &[u8])> = vec![
@@ -376,7 +387,27 @@ fn test_keypair_serde_roundtrip() {
         let reconstructed: KeyPair =
             serde_json::from_str(&json).expect("Failed to deserialize KeyPair");
 
-        assert_eq!(keypair, reconstructed, "KeyPair roundtrip failed for {algorithm:?}");
+        assert_eq!(
+            reconstructed.public_key, keypair.public_key,
+            "KeyPair public key must survive serde for {algorithm:?}"
+        );
+        let message: &[u8] = if algorithm == Algorithm::SECP256K1_SCHNORR {
+            SECP256K1_BIP340_ROW0_MESSAGE
+        } else {
+            b"keypair serde hygiene"
+        };
+        let signature = sign(&reconstructed.secret_key, message).unwrap_or_else(|_| {
+            panic!("reconstructed KeyPair secret must still sign for {algorithm:?}")
+        });
+        assert!(
+            verify(&reconstructed.public_key, message, &signature).is_ok(),
+            "KeyPair serde roundtrip must still verify for {algorithm:?}"
+        );
+        let kp_debug = format!("{:?}", reconstructed);
+        assert!(
+            !kp_debug.contains(&format!("{:?}", reconstructed.secret_key.bytes)),
+            "KeyPair Debug must not contain secret bytes after serde for {algorithm:?}"
+        );
     }
 }
 }

@@ -5,6 +5,7 @@ This module provides Python bindings for the libbitcoinpqc C library.
 """
 
 import ctypes
+import ctypes.util
 import enum
 import os
 import platform
@@ -12,70 +13,109 @@ from pathlib import Path
 from typing import Optional, Tuple, Union, List
 
 
-# Find the library file
+def _library_names():
+    if platform.system() == "Windows":
+        return ["bitcoinpqc.dll"]
+    if platform.system() == "Darwin":
+        return ["libbitcoinpqc.dylib", "libbitcoinpqc.so"]
+    return ["libbitcoinpqc.so", "libbitcoinpqc.dylib"]
+
+
+def _env_library_dirs():
+    chunks = []
+    for key in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        value = os.environ.get(key)
+        if value:
+            chunks.append(value)
+    if platform.system() == "Windows":
+        value = os.environ.get("PATH")
+        if value:
+            chunks.append(value)
+    dirs = []
+    seen = set()
+    for chunk in chunks:
+        for part in chunk.split(os.pathsep):
+            if not part:
+                continue
+            normalized = os.path.normpath(part)
+            if normalized in seen:
+                continue
+            seen.add(normalized)
+            dirs.append(Path(part))
+    return dirs
+
+
+def _prefix_library_dirs():
+    """$LIBBITCOINPQC_PREFIX/lib and lib64 when those directories exist."""
+    prefix = os.environ.get("LIBBITCOINPQC_PREFIX", "").strip()
+    if not prefix:
+        return []
+    dirs = []
+    seen = set()
+    for name in ("lib", "lib64"):
+        path = Path(prefix) / name
+        if not path.is_dir():
+            continue
+        key = os.path.normpath(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        dirs.append(path)
+    return dirs
+
+
+def _library_search_roots():
+    """CMake, flake prefix, and env C library dirs before cargo target/ (Rust cdylib)."""
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    ordered = []
+    ordered.append(repo_root / "build" / "lib")
+    ordered.append(repo_root / "build-c" / "bin" / "Debug")
+    ordered.extend(_prefix_library_dirs())
+    ordered.extend(_env_library_dirs())
+    ordered.append(Path("/usr/lib64"))
+    ordered.append(Path("/usr/lib/x86_64-linux-gnu"))
+    ordered.append(Path("/usr/lib/aarch64-linux-gnu"))
+    ordered.append(Path("/usr/lib"))
+    ordered.append(Path("/usr/local/lib"))
+    ordered.append(Path("/opt/homebrew/lib"))
+    ordered.append(repo_root)
+    ordered.append(repo_root / "target" / "debug")
+    ordered.append(repo_root / "target" / "debug" / "deps")
+    ordered.append(repo_root / "target" / "release")
+    ordered.append(repo_root / "target" / "release" / "deps")
+    unique = []
+    seen = set()
+    for path in ordered:
+        key = os.path.normpath(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(path)
+    return unique
+
+
+def _library_candidates():
+    found = []
+    seen = set()
+    for directory in _library_search_roots():
+        for name in _library_names():
+            lib_path = directory / name
+            if not lib_path.is_file():
+                continue
+            key = os.path.normpath(str(lib_path))
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(str(lib_path))
+    return found
+
+
 def _find_library():
-    """Find the bitcoinpqc shared library."""
-    # Try to find the library in common locations
-    search_paths = [
-        # Current directory
-        Path.cwd(),
-        # Library's parent directory
-        Path(__file__).parent.parent.parent,
-        # Standard system paths
-        Path("/usr/lib"),
-        Path("/usr/local/lib"),
-    ]
-
-    # Add build directories
-    # CMake build directory
-    search_paths.append(Path(__file__).parent.parent.parent / "build" / "lib")
-    # Rust build directories
-    search_paths.append(Path(__file__).parent.parent.parent / "target" / "debug")
-    search_paths.append(Path(__file__).parent.parent.parent / "target" / "debug" / "deps")
-    search_paths.append(Path(__file__).parent.parent.parent / "target" / "release")
-    search_paths.append(Path(__file__).parent.parent.parent / "target" / "release" / "deps")
-
-    # Add paths from LD_LIBRARY_PATH environment variable
-    lib_path_env = None
-    if platform.system() == "Windows":
-        lib_path_env = os.environ.get("PATH", "")
-    elif platform.system() == "Darwin":
-        lib_path_env = os.environ.get("DYLD_LIBRARY_PATH", "")
-    else:  # Linux/Unix
-        lib_path_env = os.environ.get("LD_LIBRARY_PATH", "")
-
-    if lib_path_env:
-        for path in lib_path_env.split(os.pathsep):
-            if path:
-                search_paths.append(Path(path))
-
-    # Platform-specific library name
-    if platform.system() == "Windows":
-        lib_names = ["bitcoinpqc.dll"]
-    elif platform.system() == "Darwin":  # macOS
-        lib_names = ["libbitcoinpqc.dylib", "libbitcoinpqc.so"]
-    else:  # Linux/Unix
-        lib_names = ["libbitcoinpqc.so", "libbitcoinpqc.dylib"]
-
-    # Don't try to load static libraries with ctypes
-    # lib_names.append("libbitcoinpqc.a")
-
-    # Try each possible file path
-    found_paths = []
-    for path in search_paths:
-        for name in lib_names:
-            lib_path = path / name
-            if lib_path.exists():
-                found_paths.append(str(lib_path))
-
-    if found_paths:
-        return found_paths[0]  # Return the first found library
-
-    # If not found, let the OS loader find it
-    if platform.system() == "Windows":
-        return "bitcoinpqc"
-    else:
-        return "bitcoinpqc"
+    """First existing libbitcoinpqc path, or a default soname for the OS loader."""
+    candidates = _library_candidates()
+    if candidates:
+        return candidates[0]
+    return "bitcoinpqc"
 
 
 def _is_cmake_bitcoinpqc_dll(lib_path):
@@ -112,226 +152,103 @@ class Error(enum.IntEnum):
     NOT_IMPLEMENTED = -4
 
 
-# Find and load the library
-_lib_path = _find_library()
-_MOCK_MODE = False  # Flag to indicate if we're using mock mode
+_REQUIRED_FUNCTIONS = (
+    "bitcoin_pqc_public_key_size",
+    "bitcoin_pqc_secret_key_size",
+    "bitcoin_pqc_signature_size",
+    "bitcoin_pqc_keygen",
+    "bitcoin_pqc_keypair_free",
+    "bitcoin_pqc_sign",
+    "bitcoin_pqc_signature_free",
+    "bitcoin_pqc_verify",
+)
 
-try:
-    print(f"Attempting to load library from: {_lib_path}")
-    _lib = ctypes.CDLL(_lib_path)
 
-    # Check if the library has the required functions
-    required_functions = [
-        "bitcoin_pqc_public_key_size",
-        "bitcoin_pqc_secret_key_size",
-        "bitcoin_pqc_signature_size",
-        "bitcoin_pqc_keygen",
-        "bitcoin_pqc_keypair_free",
-        "bitcoin_pqc_sign",
-        "bitcoin_pqc_signature_free",
-        "bitcoin_pqc_verify"
-    ]
+def _missing_required_functions(lib):
+    return [name for name in _REQUIRED_FUNCTIONS if not hasattr(lib, name)]
 
-    missing_functions = []
-    for func_name in required_functions:
-        if not hasattr(_lib, func_name):
-            missing_functions.append(func_name)
 
-    if missing_functions:
-        print(f"Library found but missing required functions: {', '.join(missing_functions)}")
-        print(f"Loaded path: {_lib_path}")
-        if _is_cmake_bitcoinpqc_dll(_lib_path):
-            print(
-                "This is the cmake C bitcoinpqc.dll, but bitcoin_pqc_* symbols are not exported."
-            )
-        else:
-            print("This appears to be the Rust library without the C API exposed.")
-        print("Using mock implementation instead.")
-        _MOCK_MODE = True
-    else:
-        print(f"Successfully loaded library with all required functions")
-except (OSError, TypeError) as e:
-    # Try with just the basename as a last resort
-    try:
-        if platform.system() == "Windows":
-            _lib = ctypes.CDLL("bitcoinpqc")
-        else:
-            _lib = ctypes.CDLL("libbitcoinpqc")
-        print("Loaded library using system search paths")
-    except (OSError, TypeError) as e2:
-        print(f"Failed to load library from {_lib_path}: {e}")
-        print(f"Also failed with default name: {e2}")
+def _require_native_functions(lib, loaded_path):
+    missing_functions = _missing_required_functions(lib)
+    if not missing_functions:
+        return
+    extra = ""
+    if _is_cmake_bitcoinpqc_dll(loaded_path):
+        extra = (
+            " This is the cmake C bitcoinpqc.dll, but bitcoin_pqc_* symbols"
+            " are not exported."
+        )
+    raise OSError(
+        "libbitcoinpqc is missing required functions: "
+        f"{', '.join(missing_functions)}. Loaded path: {loaded_path}.{extra}"
+    )
 
-        print("Using mock implementation for testing purposes")
-        _MOCK_MODE = True
 
-# If we're using mock mode, create a mock implementation
-if _MOCK_MODE:
-    print("Creating mock implementation of the Bitcoin PQC library")
+def _system_fallback_names():
+    names = []
+    seen = set()
 
-    # Create a mock function class that supports argtypes and restype
-    class MockFunction:
-        def __init__(self, func):
-            self.func = func
-            self.argtypes = None
-            self.restype = None
+    def add(name):
+        if not name or name in seen:
+            return
+        seen.add(name)
+        names.append(name)
 
-        def __call__(self, *args, **kwargs):
-            return self.func(*args, **kwargs)
+    add(ctypes.util.find_library("bitcoinpqc"))
+    if platform.system() == "Windows":
+        add("bitcoinpqc.dll")
+        add("bitcoinpqc")
+        return names
+    add("libbitcoinpqc.so")
+    add("libbitcoinpqc.dylib")
+    add("libbitcoinpqc")
+    add("bitcoinpqc")
+    return names
 
-    # Create mock class with all required functions
-    class MockLib:
-        def __init__(self):
-            # Create function attributes with MockFunction wrappers
-            self.bitcoin_pqc_public_key_size = MockFunction(self._bitcoin_pqc_public_key_size)
-            self.bitcoin_pqc_secret_key_size = MockFunction(self._bitcoin_pqc_secret_key_size)
-            self.bitcoin_pqc_signature_size = MockFunction(self._bitcoin_pqc_signature_size)
-            self.bitcoin_pqc_keygen = MockFunction(self._bitcoin_pqc_keygen)
-            self.bitcoin_pqc_keypair_free = MockFunction(self._bitcoin_pqc_keypair_free)
-            self.bitcoin_pqc_sign = MockFunction(self._bitcoin_pqc_sign)
-            self.bitcoin_pqc_signature_free = MockFunction(self._bitcoin_pqc_signature_free)
-            self.bitcoin_pqc_verify = MockFunction(self._bitcoin_pqc_verify)
 
-        def _bitcoin_pqc_public_key_size(self, algorithm):
-            sizes = {
-                0: 32,  # SECP256K1_SCHNORR
-                1: 1312,  # ML_DSA_44
-                2: 32,  # SLH_DSA_SHA2_128S
-            }
-            return sizes.get(algorithm, 32)
+def _load_native_library():
+    last_exc = None
+    last_missing_lib = None
+    last_missing_path = None
+    probed = set()
 
-        def _bitcoin_pqc_secret_key_size(self, algorithm):
-            sizes = {
-                0: 32,  # SECP256K1_SCHNORR
-                1: 2560,  # ML_DSA_44
-                2: 64,  # SLH_DSA_SHA2_128S
-            }
-            return sizes.get(algorithm, 64)
+    for path in _library_candidates():
+        probed.add(path)
+        try:
+            lib = ctypes.CDLL(path)
+        except (OSError, TypeError) as exc:
+            last_exc = exc
+            continue
+        if _missing_required_functions(lib):
+            last_missing_lib = lib
+            last_missing_path = path
+            continue
+        return lib, path
 
-        def _bitcoin_pqc_signature_size(self, algorithm):
-            sizes = {
-                0: 64,  # SECP256K1_SCHNORR
-                1: 2420,  # ML_DSA_44
-                2: 7856,  # SLH_DSA_SHA2_128S
-            }
-            return sizes.get(algorithm, 64)
+    for name in _system_fallback_names():
+        if name in probed:
+            continue
+        try:
+            lib = ctypes.CDLL(name)
+        except (OSError, TypeError) as exc:
+            last_exc = exc
+            continue
+        if _missing_required_functions(lib):
+            last_missing_lib = lib
+            last_missing_path = name
+            continue
+        return lib, name
 
-        def _bitcoin_pqc_keygen(self, algorithm, keypair_ptr, random_data, random_data_size):
-            # In the mock, we need to directly access the pointer
-            # Check if we're dealing with a pointer from byref or a direct pointer
-            try:
-                # Try to access the object this is pointing to
-                keypair = keypair_ptr._obj
-            except (AttributeError, TypeError):
-                try:
-                    # Try the regular contents access
-                    keypair = keypair_ptr.contents
-                except (AttributeError, TypeError):
-                    # Last resort: assume it's already the object
-                    keypair = keypair_ptr
+    if last_missing_lib is not None:
+        _require_native_functions(last_missing_lib, last_missing_path)
+    raise OSError(
+        f"Failed to load libbitcoinpqc from {_find_library()}: {last_exc}; "
+        f"also failed with default name: {last_exc}"
+    ) from last_exc
 
-            keypair.algorithm = algorithm
 
-            # Allocate mock public key
-            pub_size = self._bitcoin_pqc_public_key_size(algorithm)
-            pub_key = (ctypes.c_uint8 * pub_size)()
-            for i in range(min(pub_size, len(random_data))):
-                pub_key[i] = random_data[i]
-            keypair.public_key = ctypes.cast(pub_key, ctypes.c_void_p)
-            keypair.public_key_size = pub_size
-
-            # Allocate mock secret key
-            sec_size = self._bitcoin_pqc_secret_key_size(algorithm)
-            sec_key = (ctypes.c_uint8 * sec_size)()
-            for i in range(min(sec_size, len(random_data))):
-                sec_key[i] = random_data[i]
-            keypair.secret_key = ctypes.cast(sec_key, ctypes.c_void_p)
-            keypair.secret_key_size = sec_size
-
-            return 0  # Success
-
-        def _bitcoin_pqc_keypair_free(self, keypair_ptr):
-            # In a real implementation, we would free the memory
-            pass
-
-        def _bitcoin_pqc_sign(self, algorithm, secret_key, secret_key_size,
-                             message, message_size, signature_ptr):
-            # In the mock, we need to directly access the pointer
-            try:
-                # Try to access the object this is pointing to
-                signature = signature_ptr._obj
-            except (AttributeError, TypeError):
-                try:
-                    # Try the regular contents access
-                    signature = signature_ptr.contents
-                except (AttributeError, TypeError):
-                    # Last resort: assume it's already the object
-                    signature = signature_ptr
-
-            signature.algorithm = algorithm
-
-            # Allocate mock signature
-            sig_size = self._bitcoin_pqc_signature_size(algorithm)
-            sig_data = (ctypes.c_uint8 * sig_size)()
-
-            # Create a deterministic "signature" based on the message
-            import hashlib
-            msg_bytes = bytes(message[:message_size])
-            digest = hashlib.sha256(msg_bytes).digest()
-            for i in range(min(sig_size, len(digest))):
-                sig_data[i] = digest[i]
-
-            signature.signature = ctypes.cast(sig_data, ctypes.POINTER(ctypes.c_uint8))
-            signature.signature_size = sig_size
-
-            return 0  # Success
-
-        def _bitcoin_pqc_signature_free(self, signature_ptr):
-            # In a real implementation, we would free the memory
-            pass
-
-        def _bitcoin_pqc_verify(self, algorithm, public_key, public_key_size,
-                               message, message_size, signature, signature_size):
-            # Mock verification - in real life we'd verify the signature
-            # For mock purposes, we'll just validate sizes are correct
-            if public_key_size != self._bitcoin_pqc_public_key_size(algorithm):
-                return -2  # BAD_KEY
-
-            if signature_size != self._bitcoin_pqc_signature_size(algorithm):
-                return -3  # BAD_SIGNATURE
-
-            # Create deterministic verification result based on the message
-            # For testing, we'll verify the same message that was signed
-            import hashlib
-
-            # Convert message to bytes - handle both buffer types and direct pointers
-            try:
-                # Try to get a slice directly
-                msg_bytes = bytes(message[:message_size])
-            except (TypeError, AttributeError):
-                # If that fails, try to create a ctypes buffer and copy
-                try:
-                    msg_buffer = (ctypes.c_uint8 * message_size)()
-                    for i in range(message_size):
-                        msg_buffer[i] = message[i]
-                    msg_bytes = bytes(msg_buffer)
-                except:
-                    # Last resort: assume it's already bytes
-                    msg_bytes = message
-
-            digest = hashlib.sha256(msg_bytes).digest()
-
-            # Check first few bytes of signature match our mock signature generation
-            for i in range(min(16, signature_size, len(digest))):
-                if signature[i] != digest[i]:
-                    return -3  # BAD_SIGNATURE
-
-            return 0  # Success
-
-    _lib = MockLib()
-
-# Public alias so tests can assert the real C library loaded.
-MOCK_MODE = _MOCK_MODE
+_lib, _lib_path = _load_native_library()
+_require_native_functions(_lib, _lib_path)
 
 
 # Define C structures and function prototypes
@@ -422,8 +339,11 @@ class KeyPair:
 
         if keypair.secret_key and keypair.secret_key_size > 0:
             secret_key = (ctypes.c_uint8 * keypair.secret_key_size)()
-            ctypes.memmove(secret_key, keypair.secret_key, keypair.secret_key_size)
-            self.secret_key = bytes(secret_key)
+            try:
+                ctypes.memmove(secret_key, keypair.secret_key, keypair.secret_key_size)
+                self.secret_key = bytes(secret_key)
+            finally:
+                ctypes.memset(secret_key, 0, ctypes.sizeof(secret_key))
         else:
             self.secret_key = b''
 
@@ -472,18 +392,56 @@ class Signature:
 
 # API Functions
 
+def _coerce_algorithm(algorithm) -> Algorithm:
+    """Reject bool/NaN/None/floats and ints outside {0, 1, 2} before FFI."""
+    if not isinstance(algorithm, int) or isinstance(algorithm, bool):
+        raise TypeError(
+            "algorithm must be a non-bool int in {0, 1, 2}, "
+            f"got {type(algorithm).__name__}"
+        )
+    try:
+        return Algorithm(algorithm)
+    except ValueError as exc:
+        raise ValueError(
+            f"algorithm must be one of {{0, 1, 2}}, got {algorithm!r}"
+        ) from exc
+
+
+def _buffer_as_bytes(data, name: str) -> bytes:
+    """Copy a 1-d itemsize-1 buffer; reject uint16 views and other non-bytes."""
+    if isinstance(data, (bytes, bytearray)):
+        return bytes(data)
+    try:
+        mv = memoryview(data)
+    except TypeError as exc:
+        raise TypeError(
+            f"{name} must be a bytes-like object with itemsize 1"
+        ) from exc
+    if mv.ndim != 1:
+        raise TypeError(f"{name} must be a 1-dimensional bytes-like object")
+    if mv.itemsize != 1:
+        raise TypeError(
+            f"{name} must have itemsize 1; got itemsize={mv.itemsize} "
+            f"(nbytes={mv.nbytes})"
+        )
+    return mv.tobytes()
+
+
 def public_key_size(algorithm: Algorithm) -> int:
     """Get the public key size for an algorithm."""
+    algorithm = _coerce_algorithm(algorithm)
     return _lib.bitcoin_pqc_public_key_size(algorithm)
 
 
 def secret_key_size(algorithm: Algorithm) -> int:
     """Get the secret key size for an algorithm."""
+    algorithm = _coerce_algorithm(algorithm)
     return _lib.bitcoin_pqc_secret_key_size(algorithm)
 
 
 def signature_size(algorithm: Algorithm) -> int:
     """Get the signature size for an algorithm."""
+    algorithm = _coerce_algorithm(algorithm)
     return _lib.bitcoin_pqc_signature_size(algorithm)
 
 
@@ -496,6 +454,8 @@ def _min_keygen_entropy_size(algorithm: Algorithm) -> int:
 
 def keygen(algorithm: Algorithm, random_data: bytes) -> KeyPair:
     """Generate a key pair."""
+    algorithm = _coerce_algorithm(algorithm)
+    random_data = _buffer_as_bytes(random_data, "random_data")
     min_size = _min_keygen_entropy_size(algorithm)
     if len(random_data) < min_size:
         raise ValueError(
@@ -504,62 +464,78 @@ def keygen(algorithm: Algorithm, random_data: bytes) -> KeyPair:
 
     random_buffer = (ctypes.c_uint8 * len(random_data)).from_buffer_copy(random_data)
     keypair = _CKeyPair()
+    try:
+        result = _lib.bitcoin_pqc_keygen(
+            algorithm,
+            ctypes.byref(keypair),
+            random_buffer,
+            len(random_data)
+        )
 
-    result = _lib.bitcoin_pqc_keygen(
-        algorithm,
-        ctypes.byref(keypair),
-        random_buffer,
-        len(random_data)
-    )
+        if result != Error.OK:
+            raise Exception(f"Key generation failed with error code: {result}")
 
-    if result != Error.OK:
-        raise Exception(f"Key generation failed with error code: {result}")
-
-    return KeyPair(algorithm, keypair)
+        return KeyPair(algorithm, keypair)
+    finally:
+        ctypes.memset(random_buffer, 0, ctypes.sizeof(random_buffer))
 
 
 def sign(algorithm: Algorithm, secret_key: bytes, message: bytes) -> Signature:
     """Sign a message."""
-    if algorithm == Algorithm.SECP256K1_SCHNORR and len(message) < 32:
+    algorithm = _coerce_algorithm(algorithm)
+    secret_key = _buffer_as_bytes(secret_key, "secret_key")
+    message = _buffer_as_bytes(message, "message")
+    if algorithm == Algorithm.SECP256K1_SCHNORR and len(message) != 32:
         raise ValueError(
-            "Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
+            "Message must be exactly 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
         )
 
     secret_buffer = (ctypes.c_uint8 * len(secret_key)).from_buffer_copy(secret_key)
-    message_buffer = (ctypes.c_uint8 * len(message)).from_buffer_copy(message)
-    signature = _CSignature()
+    try:
+        message_buffer = (ctypes.c_uint8 * len(message)).from_buffer_copy(message)
+        signature = _CSignature()
 
-    result = _lib.bitcoin_pqc_sign(
-        algorithm,
-        secret_buffer,
-        len(secret_key),
-        message_buffer,
-        len(message),
-        ctypes.byref(signature)
-    )
+        result = _lib.bitcoin_pqc_sign(
+            algorithm,
+            secret_buffer,
+            len(secret_key),
+            message_buffer,
+            len(message),
+            ctypes.byref(signature)
+        )
 
-    if result != Error.OK:
-        raise Exception(f"Signing failed with error code: {result}")
+        if result != Error.OK:
+            raise Exception(f"Signing failed with error code: {result}")
 
-    return Signature(algorithm, signature)
+        return Signature(algorithm, signature)
+    finally:
+        ctypes.memset(secret_buffer, 0, ctypes.sizeof(secret_buffer))
 
 
 def verify(algorithm: Algorithm, public_key: bytes, message: bytes, signature: Union[Signature, bytes]) -> bool:
     """Verify a signature."""
-    if algorithm == Algorithm.SECP256K1_SCHNORR and len(message) < 32:
+    algorithm = _coerce_algorithm(algorithm)
+    public_key = _buffer_as_bytes(public_key, "public_key")
+    message = _buffer_as_bytes(message, "message")
+    if algorithm == Algorithm.SECP256K1_SCHNORR and len(message) != 32:
         raise ValueError(
-            "Message must be at least 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
+            "Message must be exactly 32 bytes for SECP256K1_SCHNORR (BIP-340 message hash)"
         )
 
-    public_buffer = (ctypes.c_uint8 * len(public_key)).from_buffer_copy(public_key)
-    message_buffer = (ctypes.c_uint8 * len(message)).from_buffer_copy(message)
-
-    # Handle both Signature objects and raw signature bytes
     if isinstance(signature, Signature):
+        sig_alg = _coerce_algorithm(signature.algorithm)
+        if sig_alg != algorithm:
+            raise ValueError(
+                "Signature.algorithm does not match verify algorithm: "
+                f"{sig_alg!r} != {algorithm!r}"
+            )
         sig_bytes = signature.signature
     else:
         sig_bytes = signature
 
+    sig_bytes = _buffer_as_bytes(sig_bytes, "signature")
+    public_buffer = (ctypes.c_uint8 * len(public_key)).from_buffer_copy(public_key)
+    message_buffer = (ctypes.c_uint8 * len(message)).from_buffer_copy(message)
     sig_buffer = (ctypes.c_uint8 * len(sig_bytes)).from_buffer_copy(sig_bytes)
 
     result = _lib.bitcoin_pqc_verify(

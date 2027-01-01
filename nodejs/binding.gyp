@@ -49,33 +49,14 @@
       ]
     },
     {
-      "target_name": "bitcoinpqc",
-      "dependencies": [
-        "secp256k1",
-        "<!(node -p \"require('node-addon-api').gyp\")"
-      ],
+      "target_name": "bitcoinpqc_spx",
+      "type": "static_library",
       "sources": [
-        "src/native/bitcoinpqc_addon.cc",
-        "src/c_sources/bitcoinpqc.c",
-        "src/c_sources/secp256k1_schnorr.c",
-        "src/c_sources/ml_dsa/keygen.c",
-        "src/c_sources/ml_dsa/sign.c",
-        "src/c_sources/ml_dsa/verify.c",
-        "src/c_sources/ml_dsa/utils.c",
         "src/c_sources/slh_dsa/keygen.c",
         "src/c_sources/slh_dsa/sign.c",
         "src/c_sources/slh_dsa/verify.c",
         "src/c_sources/slh_dsa/utils.c",
         "src/c_sources/slh_dsa/external_message.c",
-        "src/c_sources/dilithium_ref/sign.c",
-        "src/c_sources/dilithium_ref/packing.c",
-        "src/c_sources/dilithium_ref/polyvec.c",
-        "src/c_sources/dilithium_ref/poly.c",
-        "src/c_sources/dilithium_ref/ntt.c",
-        "src/c_sources/dilithium_ref/reduce.c",
-        "src/c_sources/dilithium_ref/rounding.c",
-        "src/c_sources/dilithium_ref/fips202.c",
-        "src/c_sources/dilithium_ref/symmetric-shake.c",
         "src/c_sources/sphincsplus_ref/address.c",
         "src/c_sources/sphincsplus_ref/fors.c",
         "src/c_sources/sphincsplus_ref/hash_sha2.c",
@@ -87,6 +68,73 @@
         "src/c_sources/sphincsplus_ref/wots.c",
         "src/c_sources/sphincsplus_ref/wotsx1.c",
         "src/c_sources/sphincsplus_ref/sha2.c"
+      ],
+      "include_dirs": [
+        "src/c_sources",
+        "src/c_sources/include",
+        "src/c_sources/sphincsplus_ref"
+      ],
+      "cflags": [
+        "-Wno-sign-compare",
+        "-Wno-unused-variable",
+        "-Wno-implicit-function-declaration"
+      ],
+      "defines": [
+        "CRYPTO_ALGNAME=\"SPHINCS+-sha2-128s\"",
+        "PARAMS=sphincs-sha2-128s",
+        "CUSTOM_RANDOMBYTES=1",
+        "LIBBITCOINPQC_EXPLICIT_ENTROPY=1"
+      ],
+      "conditions": [
+        ["OS=='win'", {
+          "msvs_settings": {
+            "VCCLCompilerTool": {
+              "AdditionalOptions": [
+                "/FI<(module_root_dir)/src/c_sources/spx_namespace.h"
+              ]
+            }
+          }
+        }, {
+          "cflags": [
+            "-include",
+            "<(module_root_dir)/src/c_sources/spx_namespace.h"
+          ],
+          "xcode_settings": {
+            "OTHER_CFLAGS": [
+              "-include",
+              "<(module_root_dir)/src/c_sources/spx_namespace.h",
+              "-Wno-sign-compare",
+              "-Wno-unused-variable",
+              "-Wno-implicit-function-declaration"
+            ]
+          }
+        }]
+      ]
+    },
+    {
+      "target_name": "bitcoinpqc",
+      "dependencies": [
+        "secp256k1",
+        "bitcoinpqc_spx",
+        "<!(node -p \"require('node-addon-api').gyp\")"
+      ],
+      "sources": [
+        "src/native/bitcoinpqc_addon.cc",
+        "src/c_sources/bitcoinpqc.c",
+        "src/c_sources/secp256k1_schnorr.c",
+        "src/c_sources/ml_dsa/keygen.c",
+        "src/c_sources/ml_dsa/sign.c",
+        "src/c_sources/ml_dsa/verify.c",
+        "src/c_sources/ml_dsa/utils.c",
+        "src/c_sources/dilithium_ref/sign.c",
+        "src/c_sources/dilithium_ref/packing.c",
+        "src/c_sources/dilithium_ref/polyvec.c",
+        "src/c_sources/dilithium_ref/poly.c",
+        "src/c_sources/dilithium_ref/ntt.c",
+        "src/c_sources/dilithium_ref/reduce.c",
+        "src/c_sources/dilithium_ref/rounding.c",
+        "src/c_sources/dilithium_ref/fips202.c",
+        "src/c_sources/dilithium_ref/symmetric-shake.c"
       ],
       "include_dirs": [
         "<!@(node -p \"require('node-addon-api').include\")",

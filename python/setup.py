@@ -4,19 +4,16 @@ import os
 # Get the absolute path to the directory containing setup.py
 here = os.path.abspath(os.path.dirname(__file__))
 
-# Read the README.md file safely
-with open(os.path.join(here, "README.md"), encoding="utf-8") as f:
+readme_path = os.path.join(here, "README.md")
+if not os.path.exists(readme_path):
+    readme_path = os.path.join(here, "..", "README.md")
+with open(readme_path, encoding="utf-8") as f:
     long_description = f.read()
-
-# Use the README.md in the python directory if it exists, otherwise use the root README
-if not os.path.exists(os.path.join(here, "README.md")):
-    with open(os.path.join(here, "..", "README.md"), encoding="utf-8") as f:
-        long_description = f.read()
 
 setup(
     name="bitcoinpqc",
-    version="0.5.0",
-    packages=find_packages(),
+    version="0.6.0",
+    packages=find_packages(include=["bitcoinpqc", "bitcoinpqc.*"]),
     description="Python bindings for libbitcoinpqc",
     long_description=long_description,
     long_description_content_type="text/markdown",

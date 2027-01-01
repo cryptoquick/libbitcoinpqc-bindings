@@ -28,51 +28,65 @@ OUTPUT_DIR="wasm/dist"
 OBJ_DIR="wasm/obj"
 mkdir -p "$OUTPUT_DIR" "$OBJ_DIR"
 
-# Vendored libsecp256k1. Not the v0.7.1 tag and not tag v0.8.0.
-# Hash is bitcoin-core/secp256k1 refs/heads/master from
-# `git ls-remote https://github.com/bitcoin-core/secp256k1.git refs/heads/master`
-# on 2026-11-27. The tree under wasm/vendor/secp256k1 is that commit.
-# A git-archive copy has no .git, so do not treat a failed rev-parse as stale.
-# libbitcoinpqc/CMakeLists.txt GIT_TAG is 48305687ffb17d1785f213113487ab2c8aeb37d8. This wasm pin uses that same hash.
-SECP_DIR="$PROJECT_ROOT/wasm/vendor/secp256k1"
-SECP_COMMIT="48305687ffb17d1785f213113487ab2c8aeb37d8"
+# Overlay C (schnorr-exact-32). Never hop the libbitcoinpqc gitlink.
+# Never use nix-store libbitcoinpqc-0.1.0 as the C source of truth.
+C_ROOT="${LIBBITCOINPQC_SRC:-$PROJECT_ROOT/libbitcoinpqc}"
+if [ ! -f "$C_ROOT/src/bitcoinpqc.c" ] || [ ! -f "$C_ROOT/src/secp256k1_schnorr.c" ]; then
+    echo "Error: C sources missing under $C_ROOT. Set LIBBITCOINPQC_SRC to the overlay tree." >&2
+    exit 1
+fi
+# CMake on overlay 9cf8b316 force-includes this header on SPHINCS+ TUs and
+# src/slh_dsa wrappers. Gitlink C without it is not a valid overlay.
+if [ ! -f "$C_ROOT/src/spx_namespace.h" ]; then
+    echo "Error: missing $C_ROOT/src/spx_namespace.h. Set LIBBITCOINPQC_SRC to overlay C 9cf8b316+." >&2
+    exit 1
+fi
+echo "Using C sources from $C_ROOT"
 
-fetch_secp256k1() {
-    echo "Fetching libsecp256k1 ${SECP_COMMIT}..."
-    rm -rf "$SECP_DIR"
-    mkdir -p "$SECP_DIR"
-    local cloned=0
-    local attempt
-    local tmp
-    for attempt in 1 2 3; do
-        tmp="$(mktemp -d)"
-        if git -C "$tmp" init \
-            && git -C "$tmp" remote add origin https://github.com/bitcoin-core/secp256k1.git \
-            && git -C "$tmp" fetch --depth 1 origin "$SECP_COMMIT" \
-            && git -C "$tmp" archive --format=tar FETCH_HEAD | tar -x -C "$SECP_DIR"; then
-            cloned=1
-            rm -rf "$tmp"
-            break
-        fi
-        rm -rf "$tmp" "$SECP_DIR"
-        mkdir -p "$SECP_DIR"
-        if [ "$attempt" -lt 3 ]; then
-            echo "  Fetch failed, retrying (attempt $((attempt + 1))/3)..."
-            sleep 2
-        fi
-    done
-    if [ "$cloned" -ne 1 ]; then
-        echo "Error: failed to fetch libsecp256k1 ${SECP_COMMIT} after 3 attempts"
+# Honor SECP256K1_SRC. Prefer on-disk vendor / v0.8.0 as used by the C overlay.
+# Do not git-archive bitcoin-core over that pin.
+# Copy secp to a distinct dest (wasm/obj/secp256k1-src), never into the source
+# tree. When dest was wasm/vendor/secp256k1 and SECP256K1_SRC pointed at that
+# same directory, `cp -a src/. dest/` recursed into itself and never reached emcc.
+SECP_VENDOR="$PROJECT_ROOT/wasm/vendor/secp256k1"
+SECP_DIR="$PROJECT_ROOT/wasm/obj/secp256k1-src"
+mkdir -p "$OBJ_DIR"
+
+if [ -n "${SECP256K1_SRC:-}" ] && [ -d "$SECP256K1_SRC" ]; then
+    secp_src="$(cd "$SECP256K1_SRC" && pwd)"
+    echo "Copying libsecp256k1 from SECP256K1_SRC=${SECP256K1_SRC} (canonical $secp_src) to distinct dest $SECP_DIR..."
+elif [ -f "$SECP_VENDOR/src/secp256k1.c" ] \
+    && [ -f "$SECP_VENDOR/src/precomputed_ecmult.c" ] \
+    && [ -f "$SECP_VENDOR/src/precomputed_ecmult_gen.c" ]; then
+    secp_src="$(cd "$SECP_VENDOR" && pwd)"
+    echo "Copying on-disk vendor $secp_src to distinct dest $SECP_DIR..."
+else
+    echo "Error: libsecp256k1 pin missing. Set SECP256K1_SRC or vendor wasm/vendor/secp256k1 (v0.8.0 as used by the C overlay)." >&2
+    exit 1
+fi
+
+secp_dest_parent="$(cd "$OBJ_DIR" && pwd)"
+if [ "$secp_src" = "$secp_dest_parent" ] || [ "$secp_src" = "$secp_dest_parent/secp256k1-src" ]; then
+    echo "Error: secp source $secp_src collides with dest under $secp_dest_parent" >&2
+    exit 1
+fi
+case "$secp_dest_parent" in
+    "$secp_src"|"$secp_src"/*)
+        echo "Error: secp dest parent $secp_dest_parent is inside source $secp_src" >&2
         exit 1
-    fi
-}
+        ;;
+esac
 
-# Use the vendored tree when the three translation units are present.
-# Do not re-clone v0.7.1 over this pin.
+rm -rf "$SECP_DIR"
+mkdir -p "$SECP_DIR"
+cp -a "$secp_src"/. "$SECP_DIR"/
+rm -rf "$SECP_DIR/.git"
+
 if [ ! -f "$SECP_DIR/src/secp256k1.c" ] \
     || [ ! -f "$SECP_DIR/src/precomputed_ecmult.c" ] \
     || [ ! -f "$SECP_DIR/src/precomputed_ecmult_gen.c" ]; then
-    fetch_secp256k1
+    echo "Error: secp copy missing required sources under $SECP_DIR" >&2
+    exit 1
 fi
 
 # Common compiler flags (shared between compile and link steps)
@@ -81,6 +95,7 @@ COMMON_FLAGS=(
     -DDILITHIUM_MODE=2
     -DPARAMS=sphincs-sha2-128s
     -DCUSTOM_RANDOMBYTES=1
+    -DLIBBITCOINPQC_EXPLICIT_ENTROPY=1
 )
 
 # libsecp256k1 compile flags.
@@ -117,28 +132,28 @@ LINK_FLAGS=(
 
 # Include directories
 INCLUDE_DIRS=(
-    -I"$PROJECT_ROOT/libbitcoinpqc/include"
-    -I"$PROJECT_ROOT/libbitcoinpqc/src"
-    -I"$PROJECT_ROOT/libbitcoinpqc/dilithium/ref"
-    -I"$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref"
+    -I"$C_ROOT/include"
+    -I"$C_ROOT/src"
+    -I"$C_ROOT/dilithium/ref"
+    -I"$C_ROOT/sphincsplus/ref"
     -I"$SECP_DIR/include"
 )
 
 # secp256k1 Schnorr wrapper (compiled with SECP_DEFINES, separate from other API sources)
-SECP_SCHNORR_SOURCE="$PROJECT_ROOT/libbitcoinpqc/src/secp256k1_schnorr.c"
+SECP_SCHNORR_SOURCE="$C_ROOT/src/secp256k1_schnorr.c"
 
 # Source files for bitcoinpqc main API
 BITCOINPQC_SOURCES=(
-    "$PROJECT_ROOT/libbitcoinpqc/src/bitcoinpqc.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/ml_dsa/keygen.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/ml_dsa/sign.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/ml_dsa/verify.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/ml_dsa/utils.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/keygen.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/sign.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/verify.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/utils.c"
-    "$PROJECT_ROOT/libbitcoinpqc/src/slh_dsa/external_message.c"
+    "$C_ROOT/src/bitcoinpqc.c"
+    "$C_ROOT/src/ml_dsa/keygen.c"
+    "$C_ROOT/src/ml_dsa/sign.c"
+    "$C_ROOT/src/ml_dsa/verify.c"
+    "$C_ROOT/src/ml_dsa/utils.c"
+    "$C_ROOT/src/slh_dsa/keygen.c"
+    "$C_ROOT/src/slh_dsa/sign.c"
+    "$C_ROOT/src/slh_dsa/verify.c"
+    "$C_ROOT/src/slh_dsa/utils.c"
+    "$C_ROOT/src/slh_dsa/external_message.c"
 )
 
 # libsecp256k1 sources. src/CMakeLists.txt still compiles these three files.
@@ -153,30 +168,30 @@ SECP_SOURCES=(
 # NOTE: Compiled separately with -Drandombytes=dilithium_randombytes to avoid
 # ABI conflict with SPHINCS+ on WASM32 (size_t=i32 vs unsigned long long=i64)
 DILITHIUM_SOURCES=(
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/sign.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/packing.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/polyvec.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/poly.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/ntt.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/reduce.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/rounding.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/fips202.c"
-    "$PROJECT_ROOT/libbitcoinpqc/dilithium/ref/symmetric-shake.c"
+    "$C_ROOT/dilithium/ref/sign.c"
+    "$C_ROOT/dilithium/ref/packing.c"
+    "$C_ROOT/dilithium/ref/polyvec.c"
+    "$C_ROOT/dilithium/ref/poly.c"
+    "$C_ROOT/dilithium/ref/ntt.c"
+    "$C_ROOT/dilithium/ref/reduce.c"
+    "$C_ROOT/dilithium/ref/rounding.c"
+    "$C_ROOT/dilithium/ref/fips202.c"
+    "$C_ROOT/dilithium/ref/symmetric-shake.c"
 )
 
 # SPHINCS+ reference implementation sources
 SPHINCSPLUS_SOURCES=(
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/address.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/fors.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/hash_sha2.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/merkle.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/sign.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/thash_sha2_simple.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/utils.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/utilsx1.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/wots.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/wotsx1.c"
-    "$PROJECT_ROOT/libbitcoinpqc/sphincsplus/ref/sha2.c"
+    "$C_ROOT/sphincsplus/ref/address.c"
+    "$C_ROOT/sphincsplus/ref/fors.c"
+    "$C_ROOT/sphincsplus/ref/hash_sha2.c"
+    "$C_ROOT/sphincsplus/ref/merkle.c"
+    "$C_ROOT/sphincsplus/ref/sign.c"
+    "$C_ROOT/sphincsplus/ref/thash_sha2_simple.c"
+    "$C_ROOT/sphincsplus/ref/utils.c"
+    "$C_ROOT/sphincsplus/ref/utilsx1.c"
+    "$C_ROOT/sphincsplus/ref/wots.c"
+    "$C_ROOT/sphincsplus/ref/wotsx1.c"
+    "$C_ROOT/sphincsplus/ref/sha2.c"
 )
 
 # WASM-specific randombytes implementation
@@ -202,6 +217,7 @@ echo "Note: This may take a few minutes due to large codebase..."
 unique_objname() {
     local src="$1"
     local rel="${src#$PROJECT_ROOT/}"
+    rel="${rel#$C_ROOT/}"
     # Replace path separators with underscores, strip .c extension
     echo "$OBJ_DIR/$(echo "${rel%.c}" | tr '/' '_').o"
 }
@@ -242,11 +258,20 @@ for src in "${DILITHIUM_SOURCES[@]}"; do
 done
 
 # Step 3: Compile all other sources to object files (normal randombytes)
+# Match CMake COMPILE_OPTIONS "-include" src/spx_namespace.h on SPHINCS+
+# reference TUs and src/slh_dsa/*.c. Do not rewrite sphincsplus/ref.
+# Do not apply to secp, Dilithium, bitcoinpqc.c, ml_dsa, or the WASM wrapper.
 echo "  Compiling SPHINCS+, wrapper, and API sources..."
 OTHER_OBJS=()
 for src in "${OTHER_SOURCES[@]}"; do
     objname="$(unique_objname "$src")"
-    emcc -c "${COMMON_FLAGS[@]}" "${INCLUDE_DIRS[@]}" \
+    extra_flags=()
+    case "$src" in
+        */sphincsplus/*|*/slh_dsa/*)
+            extra_flags=(-include "$C_ROOT/src/spx_namespace.h")
+            ;;
+    esac
+    emcc -c "${COMMON_FLAGS[@]}" "${INCLUDE_DIRS[@]}" "${extra_flags[@]}" \
         "$src" -o "$objname"
     OTHER_OBJS+=("$objname")
 done
@@ -260,8 +285,15 @@ emcc "${COMMON_FLAGS[@]}" "${LINK_FLAGS[@]}" \
 # Clean up object files
 rm -rf "$OBJ_DIR"
 
+if [ -f "$OUTPUT_DIR/index.js" ]; then
+    cp -f "$OUTPUT_DIR/index.js" "$OUTPUT_DIR/index.mjs"
+fi
+
 echo "Build complete!"
 echo ""
 echo "Output files:"
 echo "  - $OUTPUT_DIR/bitcoinpqc.js"
 echo "  - $OUTPUT_DIR/bitcoinpqc.wasm"
+if [ -f "$OUTPUT_DIR/index.mjs" ]; then
+    echo "  - $OUTPUT_DIR/index.mjs"
+fi

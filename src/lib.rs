@@ -5,7 +5,6 @@
 #[cfg(feature = "serde")]
 use std::convert::TryFrom;
 use std::fmt;
-use std::hash::Hash;
 use std::ptr;
 
 use bitmask_enum::bitmask;
@@ -31,6 +30,30 @@ mod hex_bytes {
     {
         let s = String::deserialize(deserializer)?;
         hex::decode(s).map_err(Error::custom)
+    }
+}
+
+#[cfg(feature = "serde")]
+mod secret_hex_bytes {
+    use serde::{de::Error, Deserialize, Deserializer, Serializer};
+    use std::vec::Vec;
+    use zeroize::Zeroizing;
+
+    pub fn serialize<S>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let hex = Zeroizing::new(hex::encode(bytes));
+        serializer.serialize_str(hex.as_str())
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = Zeroizing::new(String::deserialize(deserializer)?);
+        let mut bytes = Zeroizing::new(hex::decode(s.as_str()).map_err(Error::custom)?);
+        Ok(std::mem::take(&mut *bytes))
     }
 }
 
@@ -222,20 +245,29 @@ impl PublicKey {
 }
 
 /// Secret key wrapper
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SecretKey {
     /// The algorithm this key belongs to
     pub algorithm: Algorithm,
     /// The raw key bytes (serialized as hex)
-    #[cfg_attr(feature = "serde", serde(with = "hex_bytes"))]
+    #[cfg_attr(feature = "serde", serde(with = "secret_hex_bytes"))]
     pub bytes: Vec<u8>,
+}
+
+impl fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretKey")
+            .field("algorithm", &self.algorithm)
+            .field("bytes", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl SecretKey {
     /// Creates a SecretKey from an algorithm and a hex string.
     pub fn from_str(algorithm: Algorithm, s: &str) -> Result<Self, PqcError> {
-        let bytes = hex::decode(s).map_err(|_| PqcError::BadArgument)?;
+        let bytes = zeroize::Zeroizing::new(hex::decode(s).map_err(|_| PqcError::BadArgument)?);
         Self::try_from_slice(algorithm, &bytes)
     }
 
@@ -257,9 +289,7 @@ impl SecretKey {
 
 impl Drop for SecretKey {
     fn drop(&mut self) {
-        // Zero out secret key memory on drop
-        // Consider using crates like `zeroize` for more robust clearing
-        self.bytes.fill(0);
+        zeroize::Zeroize::zeroize(&mut self.bytes);
     }
 }
 
@@ -298,13 +328,22 @@ impl Signature {
 }
 
 /// Key pair containing both public and secret keys
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct KeyPair {
     /// The public key
     pub public_key: PublicKey,
     /// The secret key
     pub secret_key: SecretKey,
+}
+
+impl fmt::Debug for KeyPair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyPair")
+            .field("public_key", &self.public_key)
+            .field("secret_key", &self.secret_key)
+            .finish()
+    }
 }
 
 /// Generate a key pair for the specified algorithm using provided seed data.
@@ -383,9 +422,9 @@ pub fn generate_keypair(algorithm: Algorithm, random_data: &[u8]) -> Result<KeyP
 /// A signature on success, or an error
 pub fn sign(secret_key: &SecretKey, message: &[u8]) -> Result<Signature, PqcError> {
     if secret_key.algorithm == Algorithm::SECP256K1_SCHNORR
-        && message.len() < SECP256K1_MESSAGE_HASH_SIZE
+        && message.len() != SECP256K1_MESSAGE_HASH_SIZE
     {
-        return Err(PqcError::InsufficientData);
+        return Err(PqcError::BadArgument);
     }
 
     let algorithm = secret_key.algorithm;
@@ -446,8 +485,8 @@ pub fn verify(
 
     let algorithm = public_key.algorithm;
 
-    if algorithm == Algorithm::SECP256K1_SCHNORR && message.len() < SECP256K1_MESSAGE_HASH_SIZE {
-        return Err(PqcError::InsufficientData);
+    if algorithm == Algorithm::SECP256K1_SCHNORR && message.len() != SECP256K1_MESSAGE_HASH_SIZE {
+        return Err(PqcError::BadArgument);
     }
 
     if public_key.bytes.len() != public_key_size(algorithm) {

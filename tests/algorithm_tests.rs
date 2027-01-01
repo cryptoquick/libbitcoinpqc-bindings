@@ -227,18 +227,18 @@ integration_test! {
 fn test_secp256k1_schnorr_rejects_bad_inputs() {
     let short_seed = vec![0xAB; 31];
     let result = generate_keypair(Algorithm::SECP256K1_SCHNORR, &short_seed);
-    assert_eq!(result, Err(PqcError::InsufficientData));
+    assert!(matches!(result, Err(PqcError::InsufficientData)));
 
     let zero_secret = vec![0u8; 32];
     let result = generate_keypair(Algorithm::SECP256K1_SCHNORR, &zero_secret);
-    assert_eq!(result, Err(PqcError::BadKey));
+    assert!(matches!(result, Err(PqcError::BadKey)));
 
     let keypair = generate_keypair(Algorithm::SECP256K1_SCHNORR, SECP256K1_BIP340_ROW0_SECRET)
         .expect("Failed to generate secp256k1 keypair");
 
     let short_message = vec![0xCD; 31];
     let result = sign(&keypair.secret_key, &short_message);
-    assert_eq!(result, Err(PqcError::InsufficientData));
+    assert_eq!(result, Err(PqcError::BadArgument));
 }
 }
 

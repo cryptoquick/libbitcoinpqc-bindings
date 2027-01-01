@@ -1,7 +1,7 @@
-# Publishing WASM as part of npm `bitcoinpqc` 0.5.0
+# Publishing WASM as part of npm `bitcoinpqc` 0.6.0
 
 WASM is not a separate scoped package. The shipping npm identity is unscoped
-[`bitcoinpqc`](https://www.npmjs.com/package/bitcoinpqc) **0.5.0**, with the
+[`bitcoinpqc`](https://www.npmjs.com/package/bitcoinpqc) **0.6.0**, with the
 Emscripten build as the `bitcoinpqc/wasm` export. Do not publish
 `@jbride/bitcoinpqc-wasm`. Do not add a GitHub publish job.
 
@@ -42,7 +42,7 @@ Emscripten build as the `bitcoinpqc/wasm` export. Do not publish
 
 Manual publish only. Use the repo publish script from the bindings root
 (`scripts/publish-packages.sh`) so Node and WASM ship as one unscoped
-`bitcoinpqc` 0.5.0. Do not `npm publish` this `wasm/` tree as
+`bitcoinpqc` 0.6.0. Do not `npm publish` this `wasm/` tree as
 `@jbride/bitcoinpqc-wasm`.
 
 The `prepublishOnly` script in this tree still builds WASM, TypeScript, and
@@ -53,7 +53,7 @@ The `prepublishOnly` script in this tree still builds WASM, TypeScript, and
 The published unscoped package includes WASM under the `./wasm` export:
 
 ```
-bitcoinpqc@0.5.0
+bitcoinpqc@0.6.0
 ├── dist/                  # native Node API (from nodejs/)
 └── wasm/                  # Emscripten build (from wasm/dist/)
     ├── index.js
@@ -64,7 +64,7 @@ bitcoinpqc@0.5.0
 
 ## Versioning
 
-Shipping version is **0.5.0** in `wasm/package.json`. Do not invent a bump
+Shipping version is **0.6.0** in `wasm/package.json`. Do not invent a bump
 here.
 
 ## Installation for Users

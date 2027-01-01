@@ -1,52 +1,70 @@
+#include <cstring>
 #include <napi.h>
 #include <libbitcoinpqc/bitcoinpqc.h>
 
-/**
- * Get the public key size for an algorithm
- */
+static bool ParseAlgorithm(const Napi::Env& env, const Napi::Value& value, int* algorithm) {
+  if (!value.IsNumber()) {
+    Napi::TypeError::New(env, "Number expected").ThrowAsJavaScriptException();
+    return false;
+  }
+
+  double raw = value.As<Napi::Number>().DoubleValue();
+  if (raw != 0.0 && raw != 1.0 && raw != 2.0) {
+    Napi::Error::New(env, "Algorithm must be an integer in {0, 1, 2}")
+        .ThrowAsJavaScriptException();
+    return false;
+  }
+
+  *algorithm = static_cast<int>(raw);
+  return true;
+}
+
 Napi::Value GetPublicKeySize(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 1 || !info[0].IsNumber()) {
+  if (info.Length() < 1) {
     Napi::TypeError::New(env, "Number expected").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   size_t size = bitcoin_pqc_public_key_size(static_cast<bitcoin_pqc_algorithm_t>(algorithm));
 
   return Napi::Number::New(env, static_cast<double>(size));
 }
 
-/**
- * Get the secret key size for an algorithm
- */
 Napi::Value GetSecretKeySize(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 1 || !info[0].IsNumber()) {
+  if (info.Length() < 1) {
     Napi::TypeError::New(env, "Number expected").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   size_t size = bitcoin_pqc_secret_key_size(static_cast<bitcoin_pqc_algorithm_t>(algorithm));
 
   return Napi::Number::New(env, static_cast<double>(size));
 }
 
-/**
- * Get the signature size for an algorithm
- */
 Napi::Value GetSignatureSize(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 1 || !info[0].IsNumber()) {
+  if (info.Length() < 1) {
     Napi::TypeError::New(env, "Number expected").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   size_t size = bitcoin_pqc_signature_size(static_cast<bitcoin_pqc_algorithm_t>(algorithm));
 
   return Napi::Number::New(env, static_cast<double>(size));
@@ -58,12 +76,15 @@ Napi::Value GetSignatureSize(const Napi::CallbackInfo& info) {
 Napi::Value GenerateKeypair(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsTypedArray()) {
+  if (info.Length() < 2 || !info[1].IsTypedArray()) {
     Napi::TypeError::New(env, "Wrong arguments").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   Napi::Uint8Array randomData = info[1].As<Napi::Uint8Array>();
 
   size_t min_entropy = 128;
@@ -122,12 +143,15 @@ Napi::Value GenerateKeypair(const Napi::CallbackInfo& info) {
 Napi::Value SignMessage(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 3 || !info[0].IsNumber() || !info[1].IsTypedArray() || !info[2].IsTypedArray()) {
+  if (info.Length() < 3 || !info[1].IsTypedArray() || !info[2].IsTypedArray()) {
     Napi::TypeError::New(env, "Wrong arguments").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   Napi::Uint8Array secretKey = info[1].As<Napi::Uint8Array>();
   Napi::Uint8Array message = info[2].As<Napi::Uint8Array>();
 
@@ -172,13 +196,16 @@ Napi::Value SignMessage(const Napi::CallbackInfo& info) {
 Napi::Value VerifySignature(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  if (info.Length() < 4 || !info[0].IsNumber() || !info[1].IsTypedArray() ||
+  if (info.Length() < 4 || !info[1].IsTypedArray() ||
       !info[2].IsTypedArray() || !info[3].IsTypedArray()) {
     Napi::TypeError::New(env, "Wrong arguments").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  int algorithm = info[0].As<Napi::Number>().Int32Value();
+  int algorithm;
+  if (!ParseAlgorithm(env, info[0], &algorithm)) {
+    return env.Null();
+  }
   Napi::Uint8Array publicKey = info[1].As<Napi::Uint8Array>();
   Napi::Uint8Array message = info[2].As<Napi::Uint8Array>();
   Napi::Uint8Array signature = info[3].As<Napi::Uint8Array>();
